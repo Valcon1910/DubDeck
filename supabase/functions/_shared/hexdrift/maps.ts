@@ -110,12 +110,12 @@ export const ALL_MAPS: MapDef[] = [
     road: {
       land: { kind: "isles", seed: 64, base: 60, amp: 20, scale: 260, fall: 24, shoulder: 0.2 },
       start: [0, 0, 60, 0], bank: 4,
-      route: "H5 S50 B S150 C R90/26 S60 L120/22 S50 U5 S80 R45/34 L45/34 B S70 J4 S20 G58/-3 S110 C R150/20 S50 L90/20 S40 @a R60/26 S40 L60/26 @b S50 B S90 J5 S20 G62/-4 S110 C D5 L180/18 S60 R90/22 S70 U4 S50 C B S100 J5 S20 G66/-3 S100 R60/24 L60/24 S40 B S60 QL180/130 S40 C D4 L90/20 S60 B S120 F",
+      route: "H5 S50 B S150 C R90/26 S60 L120/22 S50 U5 S50 R45/34 L45/34 B S120 J4 S20 G80/-3 S110 C R150/20 S50 L90/20 S40 @a R60/26 S40 L60/26 @b B S140 J5 S20 G86/-4 S110 C D5 L180/18 S60 R90/22 S70 U4 S20 B S130 J5 S20 G88/-3 S100 C R60/24 L60/24 S40 B S60 QL180/130 S40 C D4 L90/20 S60 B S120 F",
       alts: [{ from: "a", to: "b", via: [[0.5, 5]], hw: 4 }],
       dress: { kit: "sky", zones: [[0, 280, "village", "village"], [280, 900, "park", "cliff"], [900, 1700, "cliff", "park"], [1700, 2400, "park", "cliff"], [2400, 3200, "village", "village"]],
         set: [["stand", 25, -1, 3], ["stand", 25, 1, 3], ["gatehouse", 8, 1, 4], ["keep", 140, -1, 26], ["windmill", 700, 1, 14], ["temple", 1300, -1, 16], ["wizard", 2000, 1, 14], ["keep", 2700, 1, 26], ["wizard", 2950, -1, 14]] },
     },
-    medals: { vortex: 3824, gold: 4180, silver: 4811, bronze: 5916 }, since: 9,
+    medals: { vortex: 3909, gold: 4273, silver: 4918, bronze: 6048 }, since: 9,
   },
   {
     id: "interstellar", name: "Interstellar", biome: "space", difficulty: "Expert",
@@ -123,12 +123,12 @@ export const ALL_MAPS: MapDef[] = [
     road: {
       land: { kind: "void", seed: 1, base: 0, amp: 0, scale: 100, fall: 20, shoulder: 0.2 },
       start: [0, 0, 100, 0], bank: 6, grav: 0.55,
-      route: "H4.5 Mmetal S50 B S160 C R120/20 S40 L90/18 S50 U8 S80 R180/16 S40 B S80 B S120 J5 S25 G90/-6 S160 C L90/16 R90/16 @a S50 D8 S70 L135/18 S40 R45/30 @b S60 B S80 B S100 J6 S25 G100/-4 S160 C U10 S80 R180/15 S50 L60/20 S60 B S60 B S80 J5 S20 G95/-8 S160 R90/18 L90/18 S40 B S60 QR230/180 S40 L120/16 D6 S60 B S80 B S110 J6 S25 G105/-5 S160 C L90/18 S60 B S160 F",
+      route: "H4.5 Mmetal S50 B S160 C R120/20 S40 L90/18 S50 U8 S80 R180/16 S20 B S60 B S150 J5 S25 G150/-6 S160 C L90/16 R90/16 @a S50 D8 S70 L135/18 S40 R45/30 @b S20 B S60 B S150 J5 S25 G125/-4 S160 C U10 S80 R180/15 S50 L60/20 S20 B S60 B S150 J5 S20 G155/-8 S160 C R90/18 L90/18 S40 B S60 QR230/180 S40 L120/16 D6 S30 B S60 B S150 J6 S25 G165/-5 S160 C L90/18 S60 B S160 F",
       alts: [{ from: "a", to: "b", via: [[0.5, 6]], hw: 3.5 }],
       dress: { kit: "space", zones: [[0, 320, "village", "village"], [320, 1100, "park", "cliff"], [1100, 1900, "cliff", "park"], [1900, 2900, "park", "cliff"], [2900, 3800, "village", "village"]],
         set: [["stand", 25, -1, 3], ["stand", 25, 1, 3], ["spire", 150, -1, 10], ["ring", 900, 1, 160], ["ring", 2300, -1, 200], ["spire", 3150, 1, 10]] },
     },
-    medals: { vortex: 5981, gold: 6538, silver: 7525, bronze: 9253 }, since: 9,
+    medals: { vortex: 5831, gold: 6374, silver: 7336, bronze: 9021 }, since: 9,
   },
   {
     id: "miami-storm", name: "Miami Storm", biome: "storm", difficulty: "Beginner",

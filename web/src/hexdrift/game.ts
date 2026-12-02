@@ -89,6 +89,9 @@ const snap = (r: Race): Snap => ({ x: r.car.x, y: r.car.y, z: r.car.z, yaw: r.ca
 /** Other cars by quality level: full detail within, plainer within, drawn within (metres). */
 const CAR_LOD: Record<Gfx, [number, number, number]> = { high: [45, 160, 700], medium: [25, 90, 450], low: [12, 45, 260] };
 
+/** Ticks at each end of a ghost's run when its name shows. */
+const TAG_SHOW = 210;
+
 export class Game {
   race: Race;
   autopilot = false;
@@ -822,6 +825,14 @@ export class Game {
         const gi = gh.race.inputs;
         gh.model.update(gh.race.car.speed, gi.length ? ((gi[gi.length - 1] & 15) - 7) / 7 : 0, dt);
         gh.model.setBoost(gh.race.car.boosting > 0);
+        // The name only shows for the first and last few seconds, so it does not block the view.
+        const tag = gh.model.root.getObjectByName("tag") as THREE.Sprite | undefined;
+        if (tag) {
+          const rt = raceTicks(gh.race), edge = Math.min(rt, gh.finish - rt);
+          const a = Math.max(0, Math.min(1, (TAG_SHOW - edge) / 30));
+          tag.visible = a > 0;
+          (tag.material as THREE.SpriteMaterial).opacity = a;
+        }
         if (gh === this.wr) {
           // The record holder leaves a golden trail and a little glitter.
           if (gj) this.wrTrail.reset();

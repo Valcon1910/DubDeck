@@ -267,6 +267,19 @@ export function compose(road: Road): Composed | null {
   };
   const sandAt = (x: number, z: number) => sea !== undefined && landAt(road.land, x, z).mat === MAT.sand;
   const wetAt = (x: number, z: number) => sea !== undefined && landAt(road.land, x, z).h < sea + 0.3;
+  /** Inside the space a wall ride or a loop sweeps through (kept clear, so nothing covers them). */
+  const inStunt = (x: number, z: number) => {
+    for (const P of road.pipes) {
+      const u = (x - P.x) * P.fx + (z - P.z) * P.fz, l = (x - P.x) * P.rx + (z - P.z) * P.rz;
+      const reach = P.hw + P.R * 2 + 8;
+      if (u > -10 && u < P.len + 10 && l > -reach && l < reach) return true;
+    }
+    for (const L of road.loops) {
+      const u = (x - L.x) * L.fx + (z - L.z) * L.fz, l = (x - L.x) * L.rx + (z - L.z) * L.rz;
+      if (u > -L.r - 8 && u < L.r + 8 && l > -L.hw - 8 && l < L.off + L.hw + 8) return true;
+    }
+    return false;
+  };
   /** Places an object if it fits: clear of every road by gap, on dry land, not on anything else. */
   const put = (o: string, x: number, z: number, fx: number, fz: number, v: number, gap: number, margin: number): boolean => {
     const d = kit[o];
@@ -280,6 +293,7 @@ export function compose(road: Road): Composed | null {
         const lz = j > 0 ? d.b + front : j * d.b;
         const px = cx + rx * d.a * i + fx * lz, pz = cz + rz * d.a * i + fz * lz;
         if (roadDist(road, px, pz, gap + 1) < gap) return false;
+        if (inStunt(px, pz)) return false;
         if (d.solid !== false && wetAt(px, pz)) return false;
       }
     }
@@ -471,7 +485,7 @@ export function compose(road: Road): Composed | null {
           const al = kit[o]?.alt;
           // (Big open-space things keep their own size clear of the road too.)
           const clear = al ? 28 + kit[o].a : 28;
-          if (roadDist(road, px, pz, clear + 2) < clear) continue;
+          if (roadDist(road, px, pz, clear + 2) < clear || inStunt(px, pz)) continue;
           const t = hash(gu0 + bu, gv0 + bv, 204 + k * 7);
           const dy = al ? al[0] + t * (al[1] - al[0]) : o.startsWith("cloud") ? -14 - t * 70 : o.startsWith("islet") ? -30 + t * 45 : 14 + t * 55;
           placed.push({ o, x: px, y: nr.p.y + dy, z: pz, fx: ux, fz: uz, v: hash(gu0 + bu, gv0 + bv, 205 + k * 7) });

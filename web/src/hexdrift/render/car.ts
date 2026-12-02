@@ -1049,6 +1049,7 @@ export function buildCar(opts: CarOptions = {}): CarModel {
     }
     if (opts.label) {
       const sprite = nameTag(opts.label);
+      sprite.name = "tag";
       sprite.position.set(0, 3.4, -0.3);
       root.add(sprite);
       disposers.push(() => { (sprite.material as THREE.SpriteMaterial).map?.dispose(); sprite.material.dispose(); });

@@ -678,8 +678,14 @@ function roadSurface(group: THREE.Group, road: Road, L: Look, geos: THREE.Buffer
         // Boost pads: arrows running forward.
         if (vMark.x < vMark.y && lat > vMark.x && lat < vMark.y) {
           // Arrows pointing the way you drive (the tip on the middle line, furthest ahead), running forward.
-          float chev = fract(sv * 0.2 + al * 0.2 - uTime * 1.8);
+          // Centred on the pad and scaled to its width, so a one-lane pad has the same whole arrows as a full one.
+          float pc = (vMark.x + vMark.y) * 0.5, pw = (vMark.y - vMark.x) * 0.5;
+          float pl = abs(lat - pc) / max(pw, 0.5) * (hw - 1.0);
+          float chev = fract(sv * 0.2 + pl * 0.2 - uTime * 1.8);
           hxBoost = smoothstep(0.5, 0.56, chev) - smoothstep(0.8, 0.86, chev);
+          // A glowing frame along the pad's edges.
+          float ed = pw - abs(lat - pc);
+          hxBoost = max(hxBoost, (1.0 - smoothstep(0.12, 0.3, ed)) * 0.9);
           col = mix(col * 0.55, uBoost * 0.35, 0.4);
           col = mix(col, uBoost, hxBoost);
         }
