@@ -64,10 +64,13 @@ export const ALL_MAPS: MapDef[] = [
     road: {
       land: { kind: "coast", seed: 11, base: 3, amp: 4, scale: 260, sea: 0, shore: [-1, 0, 90], fall: 26, shoulder: 0.15, verge: 6 },
       start: [-62, 0, 3.6, 0], bank: 4,
-      route: "H12 S60 B S180 C S40 @a L60/70 S60 R60/70 S80 R60/70 S60 L60/70 @b S80 C L90/90 H9 WB S100 R45/60 S30 L45/60 W0 U10 S140 D10 S60 H10 @c R90/45 S70 L90/45 @d S60 R90/70 S100 BL S90 J3 S25 G32/-3 S60 C R90/70 S270 B S60 QL160/90 S40 QR160/90 S80 L90/70 B S160 C S40 R30/120 L30/120 S60 F S80",
+      route: "H12 S60 B S180 C S40 @a L60/70 S60 R60/70 S80 R60/70 S60 L60/70 @b S80 C L90/90 @e H9 WB S100 R45/60 S30 L45/60 W0 U10 S140 D10 S60 H10 @c R90/45 S70 L90/45 @d S60 R90/70 S100 @f BL S90 J3 S25 G32/-3 S60 C R90/70 S270 B S60 QL160/90 S40 QR160/90 S80 L90/70 B S160 C S40 R30/120 L30/120 S60 F S80",
       alts: [
         { from: "a", to: "b", via: [[0.3, 7], [0.7, 7]], hw: 6, surf: "sand", flush: true },
         { from: "c", to: "d", via: [[0.5, -6]], hw: 4.5 },
+        // The back streets: a narrow alley that snakes through the blocks behind
+        // the boulevard and jumps the canal. Shorter, but tight and unforgiving.
+        { from: "e", to: "f", via: [[0.15, 32], [0.3, 65], [0.45, 32], [0.6, 68], [0.75, 36], [0.9, 50]], hw: 4, jump: [0.5, 24, 2.5], room: 7 },
       ],
       dress: {
         kit: "miami",
@@ -83,8 +86,13 @@ export const ALL_MAPS: MapDef[] = [
     road: {
       land: { kind: "alpine", seed: 100, base: 20, amp: 110, scale: 520, fall: 30, shoulder: 0.2, snow: -1000 },
       start: [0, 0, 30, 0], bank: 4,
-      route: "H5.5 S50 B S130 C R60/70 U5 S110 L90/45 U4 S70 R90/45 U5 S90 C WB Mice S120 R60/60 S70 Masphalt W0 @a S40 L90/70 S100 T+ S170 T- S60 R90/60 @b C D6 S150 L120/40 S80 D5 R90/60 S110 C B S160 L60/90 S130 F",
-      alts: [{ from: "a", to: "b", via: [[0.5, -6]], hw: 6, surf: "ice", flush: true }],
+      route: "H5.5 S50 B S130 C R60/70 U5 S110 L90/45 U4 S70 R90/45 U5 S90 C WB Mice S120 R60/60 S70 Masphalt W0 @a S40 L90/70 S100 T+ S170 T- S60 R90/60 @b C D2.4 S60 @c D3.6 S90 L120/40 S80 D5 R90/60 @d S110 C B S160 L60/90 S130 F",
+      alts: [
+        { from: "a", to: "b", via: [[0.5, -6]], hw: 6, surf: "ice", flush: true },
+        // The logging track: a narrow dirt cut through the pines, over a gully,
+        // that skips the hairpin. Loose, tight and with a jump.
+        { from: "c", to: "d", via: [[0.3, -20], [0.6, -40], [0.85, -22]], hw: 3.5, surf: "dirt", jump: [0.45, 22, 2.5], room: 7 },
+      ],
       dress: { kit: "alpine", zones: [[0, 260, "village", "village"], [260, 700, "forest", "forest"], [700, 1200, "cliff", "forest"], [1200, 1700, "forest", "cliff"], [1700, 2100, "forest", "forest"], [2100, 2800, "village", "village"]],
         set: [["stand", 25, -1, 3], ["stand", 25, 1, 3], ["icesign", 560, 1, 1.5], ["icesign", 560, -1, 1.5], ["plough", 640, 1, 3]] },
     },
@@ -96,8 +104,13 @@ export const ALL_MAPS: MapDef[] = [
     road: {
       land: { kind: "plain", seed: 79, base: 10, amp: 40, scale: 380, fall: 30, shoulder: 0.2, mat: 1 },
       start: [0, 0, 22.5, 0], bank: 4,
-      route: "H7 S50 B S140 C Mdirt R60/80 S120 @a S60 L45/90 S80 R45/90 S60 @b U6 S90 L90/45 U5 S60 R120/35 U4 S70 C S50 BL S80 J4 S20 G34/-3 S70 R60/80 B S180 L60/90 S120 C D6 S100 R90/50 D5 S70 L90/45 D4 S120 C B S100 Masphalt R60/90 S140 F",
-      alts: [{ from: "a", to: "b", via: [[0.5, 4]], hw: 6, surf: "sand", flush: true }],
+      route: "H7 S50 B S140 C Mdirt R60/80 @e S120 @a S60 L45/90 S80 R45/90 S60 @b U6 S90 L90/45 U5 S60 @f R120/35 U4 S70 C S50 BL S80 J4 S20 G34/-3 S70 R60/80 B S180 L60/90 S120 C D6 S100 R90/50 D5 S70 L90/45 D4 S120 C B S100 Masphalt R60/90 S140 F",
+      alts: [
+        { from: "a", to: "b", via: [[0.5, 4]], hw: 6, surf: "sand", flush: true },
+        // The dry wash: a sandy track over the hills that skips the switchbacks,
+        // with a jump over a dry creek. Shorter, but loose and lumpy.
+        { from: "e", to: "f", via: [[0.25, -45, 3], [0.5, -20, 6], [0.75, -60, 4], [0.92, -28]], hw: 4, surf: "sand", jump: [0.62, 18, 2], room: 7 },
+      ],
       dress: { kit: "baja", zones: [[0, 220, "camp", "camp"], [220, 760, "desert", "desert"], [760, 1300, "cliff", "desert"], [1300, 1900, "desert", "cliff"], [1900, 2350, "desert", "desert"], [2350, 2900, "village", "village"]],
         set: [["stand", 25, -1, 3], ["stand", 25, 1, 3], ["mesa", 1100, 1, 30], ["windpump", 600, -1, 12], ["wreck", 900, 1, 5]] },
     },
