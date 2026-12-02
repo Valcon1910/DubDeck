@@ -31,6 +31,8 @@ const ids = await page.evaluate(async () => {
 });
 for (const id of ids) {
   if (only.length && !only.includes(id)) continue;
+  // A fresh page for each map (otherwise the last map's game is still the one hooked up).
+  await page.goto("about:blank");
   await page.goto(`${base}/#/hexdrift/${id}`);
   await page.waitForFunction(() => window.__hexdrift);
   // Take over the clock, wait for the world to load, and skip the flyover.
@@ -81,7 +83,7 @@ for (const id of ids) {
   }
   const file = `${out}${id}.mp4`;
   execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-framerate", String(FPS), "-i", join(dir, "%04d.jpg"),
-    "-vf", `scale=${W}:${H}:flags=lanczos,format=yuv420p`, "-c:v", "libx264", "-preset", "slow", "-crf", "28",
+    "-vf", `scale=${W}:${H}:flags=lanczos,format=yuv420p`, "-c:v", "libx264", "-preset", "slow", "-crf", "30",
     "-profile:v", "main", "-movflags", "+faststart", "-an", file]);
   rmSync(dir, { recursive: true, force: true });
   console.log(`${id}.mp4 ${(statSync(file).size / 1024).toFixed(0)} KB (from tick ${start})`);
