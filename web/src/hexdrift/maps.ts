@@ -1,7 +1,7 @@
 // Built-in maps. Medal times are in steps (1/60 s); "vortex" is the author
 // time. They were set from the autopilot (sim/bot.ts) with
 // `node scripts/hexdrift-maps.ts`, which also checks each map can be finished.
-import { buildRoadTrack, buildTrack, startFrom, type Spot, type Track } from "./sim/track.ts";
+import { buildRoadTrack, buildTrack, startFrom, type Branch, type Spot, type Track } from "./sim/track.ts";
 import type { RoadDef } from "./sim/road.ts";
 import type { Env } from "./sim/custom.ts";
 
@@ -36,6 +36,10 @@ export interface MapDef {
   blurb: string;
   /** Tile maps: the route as tiles. */
   recipe?: string;
+  /** Tile maps: side roads off the route (shortcuts). */
+  branches?: Branch[];
+  /** Tile maps: traffic cones set out by hand on the road, as (x, z) in metres. */
+  cones?: [number, number][];
   /** Road maps: smooth roads over real terrain. */
   road?: RoadDef;
   medals: { vortex: number; gold: number; silver: number; bronze: number };
@@ -64,10 +68,13 @@ export const ALL_MAPS: MapDef[] = [
     road: {
       land: { kind: "coast", seed: 11, base: 3, amp: 4, scale: 260, sea: 0, shore: [-1, 0, 90], fall: 26, shoulder: 0.15, verge: 6 },
       start: [-62, 0, 3.6, 0], bank: 4,
-      route: "H12 S60 B S180 C S40 @a L60/70 S60 R60/70 S80 R60/70 S60 L60/70 @b S80 C L90/90 H9 WB S100 R45/60 S30 L45/60 W0 U10 S140 D10 S60 H10 @c R90/45 S70 L90/45 @d S60 R90/70 S100 BL S90 J3 S25 G32/-3 S60 C R90/70 S270 B S60 QL160/90 S40 QR160/90 S80 L90/70 B S160 C S40 R30/120 L30/120 S60 F S80",
+      route: "H12 S60 B S180 C S40 @a L60/70 S60 R60/70 S80 R60/70 S60 L60/70 @b S80 C L90/90 @e H9 WB S100 R45/60 S30 L45/60 W0 U10 S140 D10 S60 H10 @c R90/45 S70 L90/45 @d S60 R90/70 S100 @f BL S90 J3 S25 G32/-3 S60 C R90/70 S270 B S60 QL160/90 S40 QR160/90 S80 L90/70 B S160 C S40 R30/120 L30/120 S60 F S80",
       alts: [
         { from: "a", to: "b", via: [[0.3, 7], [0.7, 7]], hw: 6, surf: "sand", flush: true },
         { from: "c", to: "d", via: [[0.5, -6]], hw: 4.5 },
+        // The back streets: a narrow alley that snakes through the blocks behind
+        // the boulevard and jumps the canal. Shorter, but tight and unforgiving.
+        { from: "e", to: "f", via: [[0.15, 32], [0.3, 65], [0.45, 32], [0.6, 68], [0.75, 36], [0.9, 50]], hw: 4, jump: [0.5, 24, 2.5], room: 7 },
       ],
       dress: {
         kit: "miami",
@@ -83,8 +90,13 @@ export const ALL_MAPS: MapDef[] = [
     road: {
       land: { kind: "alpine", seed: 100, base: 20, amp: 110, scale: 520, fall: 30, shoulder: 0.2, snow: -1000 },
       start: [0, 0, 30, 0], bank: 4,
-      route: "H5.5 S50 B S130 C R60/70 U5 S110 L90/45 U4 S70 R90/45 U5 S90 C WB Mice S120 R60/60 S70 Masphalt W0 @a S40 L90/70 S100 T+ S170 T- S60 R90/60 @b C D6 S150 L120/40 S80 D5 R90/60 S110 C B S160 L60/90 S130 F",
-      alts: [{ from: "a", to: "b", via: [[0.5, -6]], hw: 6, surf: "ice", flush: true }],
+      route: "H5.5 S50 B S130 C R60/70 U5 S110 L90/45 U4 S70 R90/45 U5 S90 C WB Mice S120 R60/60 S70 Masphalt W0 @a S40 L90/70 S100 T+ S170 T- S60 R90/60 @b C D2.4 S60 @c D3.6 S90 L120/40 S80 D5 R90/60 @d S110 C B S160 L60/90 S130 F",
+      alts: [
+        { from: "a", to: "b", via: [[0.5, -6]], hw: 6, surf: "ice", flush: true },
+        // The logging track: a narrow dirt cut through the pines, over a gully,
+        // that skips the hairpin. Loose, tight and with a jump.
+        { from: "c", to: "d", via: [[0.3, -20], [0.6, -40], [0.85, -22]], hw: 3.5, surf: "dirt", jump: [0.45, 22, 2.5], room: 7 },
+      ],
       dress: { kit: "alpine", zones: [[0, 260, "village", "village"], [260, 700, "forest", "forest"], [700, 1200, "cliff", "forest"], [1200, 1700, "forest", "cliff"], [1700, 2100, "forest", "forest"], [2100, 2800, "village", "village"]],
         set: [["stand", 25, -1, 3], ["stand", 25, 1, 3], ["icesign", 560, 1, 1.5], ["icesign", 560, -1, 1.5], ["plough", 640, 1, 3]] },
     },
@@ -96,8 +108,13 @@ export const ALL_MAPS: MapDef[] = [
     road: {
       land: { kind: "plain", seed: 79, base: 10, amp: 40, scale: 380, fall: 30, shoulder: 0.2, mat: 1 },
       start: [0, 0, 22.5, 0], bank: 4,
-      route: "H7 S50 B S140 C Mdirt R60/80 S120 @a S60 L45/90 S80 R45/90 S60 @b U6 S90 L90/45 U5 S60 R120/35 U4 S70 C S50 BL S80 J4 S20 G34/-3 S70 R60/80 B S180 L60/90 S120 C D6 S100 R90/50 D5 S70 L90/45 D4 S120 C B S100 Masphalt R60/90 S140 F",
-      alts: [{ from: "a", to: "b", via: [[0.5, 4]], hw: 6, surf: "sand", flush: true }],
+      route: "H7 S50 B S140 C Mdirt R60/80 @e S120 @a S60 L45/90 S80 R45/90 S60 @b U6 S90 L90/45 U5 S60 @f R120/35 U4 S70 C S50 BL S80 J4 S20 G34/-3 S70 R60/80 B S180 L60/90 S120 C D6 S100 R90/50 D5 S70 L90/45 D4 S120 C B S100 Masphalt R60/90 S140 F",
+      alts: [
+        { from: "a", to: "b", via: [[0.5, 4]], hw: 6, surf: "sand", flush: true },
+        // The dry wash: a sandy track over the hills that skips the switchbacks,
+        // with a jump over a dry creek. Shorter, but loose and lumpy.
+        { from: "e", to: "f", via: [[0.25, -45, 3], [0.5, -20, 6], [0.75, -60, 4], [0.92, -28]], hw: 4, surf: "sand", jump: [0.62, 18, 2], room: 7 },
+      ],
       dress: { kit: "baja", zones: [[0, 220, "camp", "camp"], [220, 760, "desert", "desert"], [760, 1300, "cliff", "desert"], [1300, 1900, "desert", "cliff"], [1900, 2350, "desert", "desert"], [2350, 2900, "village", "village"]],
         set: [["stand", 25, -1, 3], ["stand", 25, 1, 3], ["mesa", 1100, 1, 30], ["windpump", 600, -1, 12], ["wreck", 900, 1, 5]] },
     },
@@ -109,12 +126,12 @@ export const ALL_MAPS: MapDef[] = [
     road: {
       land: { kind: "isles", seed: 64, base: 60, amp: 20, scale: 260, fall: 24, shoulder: 0.2 },
       start: [0, 0, 60, 0], bank: 4,
-      route: "H5 S50 B S150 C R90/26 S60 L120/22 S50 U5 S80 R45/34 L45/34 B S70 J4 S20 G58/-3 S110 C R150/20 S50 L90/20 S40 @a R60/26 S40 L60/26 @b S50 B S90 J5 S20 G62/-4 S110 C D5 L180/18 S60 R90/22 S70 U4 S50 C B S100 J5 S20 G66/-3 S100 R60/24 L60/24 S40 B S60 QL180/130 S40 C D4 L90/20 S60 B S120 F",
+      route: "H5 S50 B S150 C R90/26 S60 L120/22 S50 U5 S50 R45/34 L45/34 B S120 J4 S20 G80/-3 S110 C R150/20 S50 L90/20 S40 @a R60/26 S40 L60/26 @b B S140 J5 S20 G86/-4 S110 C D5 L180/18 S60 R90/22 S70 U4 S20 B S130 J5 S20 G88/-3 S100 C R60/24 L60/24 S40 B S60 QL180/130 S40 C D4 L90/20 S60 B S120 F",
       alts: [{ from: "a", to: "b", via: [[0.5, 5]], hw: 4 }],
       dress: { kit: "sky", zones: [[0, 280, "village", "village"], [280, 900, "park", "cliff"], [900, 1700, "cliff", "park"], [1700, 2400, "park", "cliff"], [2400, 3200, "village", "village"]],
         set: [["stand", 25, -1, 3], ["stand", 25, 1, 3], ["gatehouse", 8, 1, 4], ["keep", 140, -1, 26], ["windmill", 700, 1, 14], ["temple", 1300, -1, 16], ["wizard", 2000, 1, 14], ["keep", 2700, 1, 26], ["wizard", 2950, -1, 14]] },
     },
-    medals: { vortex: 3824, gold: 4180, silver: 4811, bronze: 5916 }, since: 9,
+    medals: { vortex: 3909, gold: 4273, silver: 4918, bronze: 6048 }, since: 9,
   },
   {
     id: "interstellar", name: "Interstellar", biome: "space", difficulty: "Expert",
@@ -122,12 +139,12 @@ export const ALL_MAPS: MapDef[] = [
     road: {
       land: { kind: "void", seed: 1, base: 0, amp: 0, scale: 100, fall: 20, shoulder: 0.2 },
       start: [0, 0, 100, 0], bank: 6, grav: 0.55,
-      route: "H4.5 Mmetal S50 B S160 C R120/20 S40 L90/18 S50 U8 S80 R180/16 S40 B S80 B S120 J5 S25 G90/-6 S160 C L90/16 R90/16 @a S50 D8 S70 L135/18 S40 R45/30 @b S60 B S80 B S100 J6 S25 G100/-4 S160 C U10 S80 R180/15 S50 L60/20 S60 B S60 B S80 J5 S20 G95/-8 S160 R90/18 L90/18 S40 B S60 QR230/180 S40 L120/16 D6 S60 B S80 B S110 J6 S25 G105/-5 S160 C L90/18 S60 B S160 F",
+      route: "H4.5 Mmetal S50 B S160 C R120/20 S40 L90/18 S50 U8 S80 R180/16 S20 B S60 B S150 J5 S25 G150/-6 S160 C L90/16 R90/16 @a S50 D8 S70 L135/18 S40 R45/30 @b S20 B S60 B S150 J5 S25 G125/-4 S160 C U10 S80 R180/15 S50 L60/20 S20 B S60 B S150 J5 S20 G155/-8 S160 C R90/18 L90/18 S40 B S60 QR230/180 S40 L120/16 D6 S30 B S60 B S150 J6 S25 G165/-5 S160 C L90/18 S60 B S160 F",
       alts: [{ from: "a", to: "b", via: [[0.5, 6]], hw: 3.5 }],
       dress: { kit: "space", zones: [[0, 320, "village", "village"], [320, 1100, "park", "cliff"], [1100, 1900, "cliff", "park"], [1900, 2900, "park", "cliff"], [2900, 3800, "village", "village"]],
         set: [["stand", 25, -1, 3], ["stand", 25, 1, 3], ["spire", 150, -1, 10], ["ring", 900, 1, 160], ["ring", 2300, -1, 200], ["spire", 3150, 1, 10]] },
     },
-    medals: { vortex: 5981, gold: 6538, silver: 7525, bronze: 9253 }, since: 9,
+    medals: { vortex: 5831, gold: 6374, silver: 7336, bronze: 9021 }, since: 9,
   },
   {
     id: "miami-storm", name: "Miami Storm", biome: "storm", difficulty: "Beginner",
@@ -163,6 +180,11 @@ export const ALL_MAPS: MapDef[] = [
   {
     id: "cloud-kingdom", legacy: true, blurb: "Roads hung between sky islands. Three jumps over open air, and nothing below to catch you if you miss.", name: "Cloud Kingdom", biome: "sky", difficulty: "Hard",
     recipe: "S2 B J G S C U U S R S2 B J G S2 C L D S J G S C S R B S2 F",
+    // The drop: through the cones off the right-hand edge of the climb, onto a
+    // road hidden down below that boosts west, climbs back up and swings into
+    // the main road past the jump. Miss its turns and it's the clouds for you.
+    branches: [{ at: [-1, 8, 0, 0], recipe: "S R B B U U L S R" }],
+    cones: [-6.2, -4, -1.8].flatMap((x) => [151, 158, 165].map((z): [number, number] => [x, z + (x === -4 ? 3.5 : 0)])),
     medals: { vortex: 983, gold: 1074, silver: 1236, bronze: 1520 }, since: 9,
   },
   {
@@ -226,7 +248,7 @@ const built = new Map<string, Track>();
 export function trackOf(m: MapDef): Track {
   let t = built.get(m.id);
   if (!t) {
-    t = m.road ? buildRoadTrack(m.road, m.biome) : buildTrack(m.recipe!, { sky: m.biome === "sky", theme: m.biome });
+    t = m.road ? buildRoadTrack(m.road, m.biome) : buildTrack(m.recipe!, { sky: m.biome === "sky", theme: m.biome, branches: m.branches, cones: m.cones });
     built.set(m.id, t);
   }
   return m.from ? startFrom(t, m.from) : t;

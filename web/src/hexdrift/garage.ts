@@ -96,15 +96,18 @@ export const FINISHES: Item[] = [
 export interface Look { body: string; paint: string; accent: string; wing: string; rims: string; extra: string; trail: string; finish: string }
 export type Slot = keyof Look;
 
+/** Cheapest first (free items keep their order at the front). */
+const byCost = <T extends { need: number }>(xs: T[]) => xs.map((x, i) => ({ x, i })).sort((a, b) => a.x.need - b.x.need || a.i - b.i).map((v) => v.x);
+
 export const SLOTS: { slot: Slot; label: string; items: (Item | BodyDef)[] }[] = [
-  { slot: "body", label: "Car", items: BODIES },
-  { slot: "paint", label: "Paint", items: PAINTS },
-  { slot: "accent", label: "Accent", items: ACCENTS },
-  { slot: "wing", label: "Wing", items: WINGS },
-  { slot: "rims", label: "Rims", items: RIMS },
-  { slot: "extra", label: "Roof", items: EXTRAS },
-  { slot: "trail", label: "Trail", items: TRAILS },
-  { slot: "finish", label: "Finish", items: FINISHES },
+  { slot: "body", label: "Car", items: byCost(BODIES) },
+  { slot: "paint", label: "Paint", items: byCost(PAINTS) },
+  { slot: "accent", label: "Accent", items: byCost(ACCENTS) },
+  { slot: "wing", label: "Wing", items: byCost(WINGS) },
+  { slot: "rims", label: "Rims", items: byCost(RIMS) },
+  { slot: "extra", label: "Roof", items: byCost(EXTRAS) },
+  { slot: "trail", label: "Trail", items: byCost(TRAILS) },
+  { slot: "finish", label: "Finish", items: byCost(FINISHES) },
 ];
 
 export const DEFAULT_LOOK: Look = { body: "coupe", paint: "factory", accent: "factory", wing: "stock", rims: "stock", extra: "none", trail: "cyan", finish: "confetti" };

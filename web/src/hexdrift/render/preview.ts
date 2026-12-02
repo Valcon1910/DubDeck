@@ -3,11 +3,17 @@
 // keeps spinning with your flick, then settles into a slow turn). Draws only
 // while it's on screen.
 import * as THREE from "three";
-import { buildCar, type CarModel } from "./car.ts";
+import { buildCar, studioEnv, type CarModel } from "./car.ts";
 import { itemOf, type Item, type Look } from "../garage.ts";
 import { FinishFx, Trail, trailDef, type FinishKind } from "./fx.ts";
 
 const Y = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0);
+
+/** Runs f when the browser has a free moment (soon, at the latest). */
+function idle(f: () => void) {
+  const w = window as unknown as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number };
+  if (w.requestIdleCallback) w.requestIdleCallback(f, { timeout: 600 }); else setTimeout(f, 60);
+}
 
 export class Preview {
   private tmpV = new THREE.Vector3();
@@ -32,6 +38,7 @@ export class Preview {
   private last = performance.now();
   private lookKey = "";
   private warm = 0;
+  private lights: THREE.Light[] = [];
 
   /** "hero": framed wider, for the title screen's big car. */
   constructor(host: HTMLElement, private framing: "garage" | "hero" = "garage") {
@@ -43,9 +50,10 @@ export class Preview {
     // A plain car at a low resolution first; full detail once it is ready (see setLook).
     this.renderer.setPixelRatio(1);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.scene.add(new THREE.HemisphereLight("#cfd8ff", "#2a2140", 1.6));
-    const key = new THREE.DirectionalLight("#ffffff", 2.2); key.position.set(4, 7, 5); this.scene.add(key);
-    const rim = new THREE.DirectionalLight("#7af7ff", 1.1); rim.position.set(-5, 3, -6); this.scene.add(rim);
+    const key = new THREE.DirectionalLight("#ffffff", 2.2); key.position.set(4, 7, 5);
+    const rim = new THREE.DirectionalLight("#7af7ff", 1.1); rim.position.set(-5, 3, -6);
+    this.lights = [new THREE.HemisphereLight("#cfd8ff", "#2a2140", 1.6), key, rim];
+    for (const l of this.lights) this.scene.add(l);
     this.scene.add(this.fx.group);
     this.camera.position.set(0, 2.6, 8.2);
     this.camera.lookAt(0, 0.65, 0);
@@ -104,28 +112,51 @@ export class Preview {
     const key = JSON.stringify(look) + mapAccent;
     if (this.car && key === this.lookKey) return;
     this.lookKey = key;
+    const id = ++this.warm;
+    // The very first car is a quick matte sketch (cheap to get on screen); the
+    // real one is made in the background, a step per idle moment, and swapped in
+    // once its shaders are ready, so the menu never waits and never stutters.
+    if (!this.car) this.show(buildCar({ look, mapAccent, sketch: true }), look);
+    const later = (f: () => void) => idle(() => { if (id === this.warm) f(); });
+    later(() => {
+      // Step 1: the studio reflections (baked once) and the shaders that use them.
+      const warm = this.envReady ?? (this.envReady = this.bakeEnv());
+      void warm.then(() => later(() => {
+        // Step 2: the full car, off screen, with its shaders built in parallel.
+        const car = buildCar({ look, mapAccent });
+        const stage = new THREE.Scene();
+        for (const l of this.lights) stage.add(l.clone());
+        stage.add(car.root);
+        const ready = this.renderer.compileAsync(stage, this.camera).catch(() => undefined);
+        void ready.then(() => idle(() => {
+          stage.remove(car.root);
+          // A newer look (or closing) took over: drop this one.
+          if (id !== this.warm) { car.dispose(); return; }
+          // Step 3: in it goes.
+          this.show(car, look);
+          const full = Math.min(window.devicePixelRatio || 1, this.framing === "hero" ? 1.5 : 2);
+          if (this.renderer.getPixelRatio() !== full) { this.renderer.setPixelRatio(full); this.resize(); }
+        }));
+      }));
+    });
+  }
+
+  /** Bakes the studio reflections by drawing one tiny reflective thing (in parallel where the browser can). */
+  private envReady: Promise<unknown> | null = null;
+  private bakeEnv(): Promise<unknown> {
+    const s = new THREE.Scene();
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(0.01, 0.01), new THREE.MeshStandardMaterial({ envMap: studioEnv() }));
+    s.add(m);
+    return this.renderer.compileAsync(s, this.camera).catch(() => undefined).finally(() => { m.geometry.dispose(); (m.material as THREE.Material).dispose(); });
+  }
+
+  private show(car: CarModel, look: Look) {
     if (this.car) { this.scene.remove(this.car.root); this.car.dispose(); }
-    const car = this.car = buildCar({ look, mapAccent });
+    this.car = car;
     this.scene.add(car.root);
     this.trail?.dispose();
     this.trail = new Trail(trailDef(itemOf("trail", look.trail) as Item));
     car.root.add(this.trail.mesh);
-    // Show the basic shape at once, then the details once their shaders are
-    // built (in parallel where the browser can), so the menu never stalls.
-    car.setDetail(2);
-    const id = ++this.warm;
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      if (id !== this.warm || this.car !== car) return;
-      car.setDetail(0);
-      const ready = this.renderer.compileAsync(this.scene, this.camera);
-      car.setDetail(2);
-      void ready.catch(() => undefined).then(() => {
-        if (id !== this.warm || this.car !== car) return;
-        car.setDetail(0);
-        const full = Math.min(window.devicePixelRatio || 1, this.framing === "hero" ? 1.5 : 2);
-        if (this.renderer.getPixelRatio() !== full) { this.renderer.setPixelRatio(full); this.resize(); }
-      });
-    }));
   }
 
   /** Shows the boost flame and trail for a moment (when picking a trail). */
