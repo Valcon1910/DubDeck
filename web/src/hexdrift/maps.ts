@@ -1,7 +1,7 @@
 // Built-in maps. Medal times are in steps (1/60 s); "vortex" is the author
 // time. They were set from the autopilot (sim/bot.ts) with
 // `node scripts/hexdrift-maps.ts`, which also checks each map can be finished.
-import { buildRoadTrack, buildTrack, startFrom, type Spot, type Track } from "./sim/track.ts";
+import { buildRoadTrack, buildTrack, startFrom, type Branch, type Spot, type Track } from "./sim/track.ts";
 import type { RoadDef } from "./sim/road.ts";
 import type { Env } from "./sim/custom.ts";
 
@@ -36,6 +36,10 @@ export interface MapDef {
   blurb: string;
   /** Tile maps: the route as tiles. */
   recipe?: string;
+  /** Tile maps: side roads off the route (shortcuts). */
+  branches?: Branch[];
+  /** Tile maps: traffic cones set out by hand on the road, as (x, z) in metres. */
+  cones?: [number, number][];
   /** Road maps: smooth roads over real terrain. */
   road?: RoadDef;
   medals: { vortex: number; gold: number; silver: number; bronze: number };
@@ -176,6 +180,11 @@ export const ALL_MAPS: MapDef[] = [
   {
     id: "cloud-kingdom", legacy: true, blurb: "Roads hung between sky islands. Three jumps over open air, and nothing below to catch you if you miss.", name: "Cloud Kingdom", biome: "sky", difficulty: "Hard",
     recipe: "S2 B J G S C U U S R S2 B J G S2 C L D S J G S C S R B S2 F",
+    // The drop: through the cones off the right-hand edge of the climb, onto a
+    // road hidden down below that boosts west, climbs back up and swings into
+    // the main road past the jump. Miss its turns and it's the clouds for you.
+    branches: [{ at: [-1, 8, 0, 0], recipe: "S R B B U U L S R" }],
+    cones: [-6.2, -4, -1.8].flatMap((x) => [151, 158, 165].map((z): [number, number] => [x, z + (x === -4 ? 3.5 : 0)])),
     medals: { vortex: 983, gold: 1074, silver: 1236, bronze: 1520 }, since: 9,
   },
   {
@@ -239,7 +248,7 @@ const built = new Map<string, Track>();
 export function trackOf(m: MapDef): Track {
   let t = built.get(m.id);
   if (!t) {
-    t = m.road ? buildRoadTrack(m.road, m.biome) : buildTrack(m.recipe!, { sky: m.biome === "sky", theme: m.biome });
+    t = m.road ? buildRoadTrack(m.road, m.biome) : buildTrack(m.recipe!, { sky: m.biome === "sky", theme: m.biome, branches: m.branches, cones: m.cones });
     built.set(m.id, t);
   }
   return m.from ? startFrom(t, m.from) : t;

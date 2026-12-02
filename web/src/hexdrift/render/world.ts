@@ -2,7 +2,7 @@
 // meshes with vertex colours (one draw call each), and scenery is instanced,
 // so even big maps stay cheap on phones.
 import * as THREE from "three";
-import { CELL, CURVE_IN, CURVE_OUT, DIRV, HALF_W, LEVEL, surface, THICK, WALL_H, WALL_T, type Piece, type Track } from "../sim/track.ts";
+import { CELL, CURVE_IN, CURVE_OUT, DIRV, HALF_W, key, LEVEL, surface, THICK, WALL_H, WALL_T, type Piece, type Track } from "../sim/track.ts";
 import { NO_GROUND, terrainAt } from "../sim/terrain.ts";
 import type { Biome, BiomeId } from "../maps.ts";
 import { buildProps, type Breakables } from "./props.ts";
@@ -105,7 +105,10 @@ export function buildWorld(track: Track, biome: Biome, biomeId: BiomeId, look?: 
     const top = p.ice ? ice.clone().lerp(new THREE.Color(i % 2 ? biome.road : biome.roadAlt), 0.25) : i % 2 ? road : roadAlt;
     const wt = p.wall ? WALL_T : 0;
     const slab = rails(p, -wt), outer = rails(p, -WALL_T);
-    const P = (q: [number, number], dh = 0) => f(q[0], q[1], hOf(p, q[0], q[1]) + dh);
+    // A side road's last tile laid across the route (where it joins): drawn a
+    // touch lower and plain, so the route's own surface shows on top.
+    const under = p.side && (track.cells.get(key(p.x, p.z)) ?? []).some((q) => !q.side && q.y === p.y);
+    const P = (q: [number, number], dh = 0) => f(q[0], q[1], hOf(p, q[0], q[1]) + dh - (under ? 0.05 : 0));
     for (let k = 0; k < rs.length - 1; k++) {
       const [l0, r0] = rs[k], [l1, r1] = rs[k + 1];
       const [L0, R0] = slab[k], [L1, R1] = slab[k + 1];
@@ -131,7 +134,7 @@ export function buildWorld(track: Track, biome: Biome, biomeId: BiomeId, look?: 
       }
     }
     // Dashed centre line.
-    if (p.t !== "start" && p.t !== "finish" && p.t !== "boost") {
+    if (p.t !== "start" && p.t !== "finish" && p.t !== "boost" && !under) {
       const mid = rails(p, 0);
       for (let k = 0; k < mid.length - 1; k += p.t === "curveL" || p.t === "curveR" ? 2 : 1) {
         const a = mid[k], c = mid[Math.min(mid.length - 1, k + 1)];

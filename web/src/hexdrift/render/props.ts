@@ -326,6 +326,8 @@ export class Breakables {
     };
     const put = (k: BreakKind, x: number, z: number, yaw: number) => { if (free(x, z, KINDS[k].r)) spots.push({ k, x, z, yaw }); };
 
+    // Cones set out by hand (a tile map's shortcut), on the road itself.
+    for (const [x, z] of track.cones ?? []) spots.push({ k: "cone", x, z, yaw: R(Math.round(x * 10), Math.round(z * 10), 31) * 6.28 });
     if (track.road) this.roadSpots(track, plan, put, (k, x, y, z, yaw, stack) => { if (stack || spaced(x, z, KINDS[k].r)) spots.push({ k, x, z, yaw, y }); }, R);
     track.pieces.forEach((p, i) => {
       const [fx, fz] = DIRV[p.d];

@@ -293,7 +293,7 @@ export function compose(road: Road): Composed | null {
       for (let j = -1; j <= 1; j++) {
         const lz = j > 0 ? d.b + front : j * d.b;
         const px = cx + rx * d.a * i + fx * lz, pz = cz + rz * d.a * i + fz * lz;
-        if (roadDist(road, px, pz, gap + 1) < gap) return false;
+        if (roadDist(road, px, pz, gap + 1 + 4, true) < gap) return false;
         if (inStunt(px, pz)) return false;
         if (d.solid !== false && wetAt(px, pz)) return false;
       }
@@ -486,7 +486,7 @@ export function compose(road: Road): Composed | null {
           const al = kit[o]?.alt;
           // (Big open-space things keep their own size clear of the road too.)
           const clear = al ? 28 + kit[o].a : 28;
-          if (roadDist(road, px, pz, clear + 2) < clear || inStunt(px, pz)) continue;
+          if (roadDist(road, px, pz, clear + 2 + 4, true) < clear || inStunt(px, pz)) continue;
           const t = hash(gu0 + bu, gv0 + bv, 204 + k * 7);
           const dy = al ? al[0] + t * (al[1] - al[0]) : o.startsWith("cloud") ? -14 - t * 70 : o.startsWith("islet") ? -30 + t * 45 : 14 + t * 55;
           placed.push({ o, x: px, y: nr.p.y + dy, z: pz, fx: ux, fz: uz, v: hash(gu0 + bu, gv0 + bv, 205 + k * 7) });
