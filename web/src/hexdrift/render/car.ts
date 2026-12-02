@@ -13,6 +13,7 @@
 import * as THREE from "three";
 import { mergeGeometries, toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { buildHeadlights } from "./headlights.ts";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { DEFAULT_LOOK, itemOf, type BodyDef, type Item, type Look } from "../garage.ts";
 import coupeUrl from "../cars/coupe.glb?url";
@@ -34,6 +35,8 @@ export interface CarModel {
   setBoost(on: boolean): void;
   /** 0: everything; 1: no small parts (add-ons, brakes, numbers); 2: also plain wheels and no shadow. */
   setDetail(level: 0 | 1 | 2): void;
+  /** Headlights: 0 off (by day) to 1 full (at night, in tunnels); `facing` -1 (away from the camera) to 1 (head on). Ghosts have none. */
+  setLights(k: number, facing?: number): void;
   dispose(): void;
 }
 
@@ -1056,9 +1059,18 @@ export function buildCar(opts: CarOptions = {}): CarModel {
     }
   }
 
+  // Headlights (and roof lamps when the car wears a light bar or a rally pod).
+  const roofLamps = !spec.roof ? null
+    : look.extra === "lights" ? { at: [-2, -1, 0, 1, 2].map((i): V => [i * 0.27, spec.roof!.y + 0.06, spec.roof!.z + 0.34]), kind: "bar" as const }
+    : look.extra === "pod" ? { at: [-0.42, -0.14, 0.14, 0.42].map((x): V => [x, spec.roof!.y + 0.19, spec.roof!.z + 0.66]), kind: "rally" as const }
+    : null;
+  const lights = ghost ? null : buildHeadlights(def.id, roofLamps);
+  if (lights) { root.add(lights.group); disposers.push(() => lights.dispose()); }
+
   let steerAngle = 0, braking = false;
   return {
     root,
+    setLights(k, facing) { lights?.set(k, facing); },
     update(speed, steer, dt, brake = false) {
       steerAngle += (-steer * 0.45 - steerAngle) * Math.min(1, dt * 12);
       for (const w of wheelList) {

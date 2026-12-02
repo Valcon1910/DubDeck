@@ -23,7 +23,7 @@ import { blobShadow, buildCar, loadBody, loadWheels, type CarModel } from "./ren
 import type { Controls } from "./input.ts";
 import { applyCar, decodeCar, encodeCar, stepRemote } from "./netcar.ts";
 import { dcos, dsin } from "./sim/math.ts";
-import { roadNear } from "./sim/road.ts";
+import { roadNear, TUN } from "./sim/road.ts";
 import { DEFAULT_LOOK, itemOf, type Item, type Look } from "./garage.ts";
 import { FinishFx, Trail, trailDef, type FinishKind } from "./render/fx.ts";
 import { play, preloadSounds } from "./ui/sound.ts";
@@ -100,6 +100,10 @@ export class Game {
   private camera: THREE.PerspectiveCamera;
   private world: World;
   private car: CarModel;
+  /** 1 on night maps (headlights always on). */
+  private night = 0;
+  /** How far into a tunnel the car is (0 to 1, eased). */
+  private tunK = 0;
   private shadow = blobShadow();
   private castTick = 0;
   private trail: Trail;
@@ -254,6 +258,7 @@ export class Game {
     this.scene.add(this.world.group);
     this.shadeWorld();
     this.car = buildCar({ look, mapAccent: biome.accent, env: biome });
+    this.night = (L ? L.night : map.biome === "city") ? 1 : 0;
     // The race waits for the car's real body and wheels too.
     void Promise.all([loadBody(itemOf("body", look.body)?.id ?? look.body), loadWheels()]).finally(() => { this.carIn = true; });
     
@@ -428,6 +433,14 @@ export class Game {
     this.drop(this.wr);
     this.wr = inputs ? this.makeGhost(inputs, ticks, "wr", `${name} · ${formatTime(ticks)}`) : null;
     return this.wr !== null;
+  }
+
+  /** How much a car faces the camera: 1 head on, -1 seen from behind. */
+  private facing(m: CarModel): number {
+    const r = m.root, c = this.camera.position;
+    const dx = c.x - r.position.x, dz = c.z - r.position.z, d = Math.hypot(dx, dz) || 1;
+    const e = r.matrixWorld.elements;
+    return (e[8]! * dx + e[10]! * dz) / d;
   }
 
   private drop(g: Ghost | null) {
@@ -797,6 +810,15 @@ export class Game {
     const shownSpeed = this.coast ? this.coast.v * 0.15 : car.speed;
     this.car.update(shownSpeed * this.slow, this.coast ? 0 : steer, dt, (lastIn & 32) !== 0 || this.coast !== null);
     this.car.setBoost(car.boosting > 0 && !this.coast);
+
+    // Headlights at night and in tunnels (where it also gets darker for a moment, like eyes adjusting).
+    const rd = this.race.track.road;
+    const near = rd ? roadNear(rd, x, z, 0.5) : null;
+    const tun = near && near.seg.flags & TUN && y < near.seg.ay + 4 ? 1 : 0;
+    this.tunK += (tun - this.tunK) * Math.min(1, dt * (tun ? 5 : 2.5));
+    this.car.setLights(Math.max(this.night, this.tunK), this.facing(this.car));
+    this.post.dim = this.tunK * (1 - this.night) * 0.32;
+    for (const r of this.remotes.values()) r.model.setLights(this.night, this.facing(r.model));
 
     // The trail: bright while boosting, softer while drifting or flying.
     const glow = this.coast ? 0 : car.boosting > 0 ? 1 : Math.abs(car.slip) > 4 && car.grounded ? 0.55 : !car.grounded && Math.abs(car.speed) > 20 ? 0.35 : 0;
