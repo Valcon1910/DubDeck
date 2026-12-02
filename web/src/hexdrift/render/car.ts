@@ -50,6 +50,8 @@ export interface CarOptions {
   label?: string;
   /** What the paint reflects (the map); a studio if not given. */
   env?: CarEnv;
+  /** A quick sketch: plain matte materials (no reflections, cheap to draw and to get ready), no headlights. */
+  sketch?: boolean;
 }
 
 type Part = "paint" | "accent" | "trim" | "gloss" | "glass" | "lamp" | "tail" | "metal" | "chrome" | "white";
@@ -691,7 +693,7 @@ export interface CarEnv { sky: string; fog: string; ground: string; edge: string
  * it into the right sharpness for each material.
  */
 const envs = new Map<string, THREE.Texture>();
-function studioEnv(e?: CarEnv): THREE.Texture {
+export function studioEnv(e?: CarEnv): THREE.Texture {
   const key = e ? `${e.sky}${e.fog}${e.ground}${e.edge}${e.wall}` : "studio";
   const have = envs.get(key);
   if (have) return have;
@@ -904,13 +906,19 @@ export function buildCar(opts: CarOptions = {}): CarModel {
   const D = { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 };
   // Real materials that reflect a studio around them: clear-coated paint,
   // mirror chrome, glass that shows the sky.
-  const env = studioEnv(opts.env);
-  const pbr = (c: string, metalness: number, roughness: number, extra: THREE.MeshStandardMaterialParameters = {}) =>
-    keep(new THREE.MeshStandardMaterial({ color: c, metalness, roughness, envMap: env, side: THREE.DoubleSide, ...extra }));
+  const env = opts.sketch ? null : studioEnv(opts.env);
+  const sketch = !!opts.sketch && !ghost;
+  const matte = (c: string, extra: THREE.MeshStandardMaterialParameters = {}) => keep(new THREE.MeshLambertMaterial({
+    color: c, side: THREE.DoubleSide, emissive: extra.emissive ?? "#000000",
+    polygonOffset: extra.polygonOffset ?? false, polygonOffsetFactor: extra.polygonOffsetFactor ?? 0, polygonOffsetUnits: extra.polygonOffsetUnits ?? 0,
+  }));
+  const pbr = (c: string, metalness: number, roughness: number, extra: THREE.MeshStandardMaterialParameters = {}) => sketch
+    ? matte(new THREE.Color(c).multiplyScalar(metalness > 0.8 ? 0.75 : 1).getStyle(), extra)
+    : keep(new THREE.MeshStandardMaterial({ color: c, metalness, roughness, envMap: env, side: THREE.DoubleSide, ...extra }));
   const M: Record<Part, THREE.Material> = ghostM
     ? { paint: ghostM, accent: ghostM, trim: ghostM, gloss: ghostM, glass: ghostM, lamp: ghostM, tail: ghostM, metal: ghostM, chrome: ghostM, white: ghostM }
     : {
-      paint: keep(flake(new THREE.MeshPhysicalMaterial({
+      paint: sketch ? matte(chromePaint ? "#c9d0da" : color) : keep(flake(new THREE.MeshPhysicalMaterial({
         color: chromePaint ? "#c9d0da" : color, envMap: env, side: THREE.DoubleSide,
         metalness: chromePaint ? 1 : steel ? 0.85 : 0.45, roughness: chromePaint ? 0.06 : steel ? 0.38 : 0.34,
         clearcoat: steel || chromePaint ? 0 : 1, clearcoatRoughness: 0.05, envMapIntensity: 0.85, emissive: obsidian ? "#0b0820" : "#000000",
@@ -1064,7 +1072,7 @@ export function buildCar(opts: CarOptions = {}): CarModel {
     : look.extra === "lights" ? { at: [-2, -1, 0, 1, 2].map((i): V => [i * 0.27, spec.roof!.y + 0.06, spec.roof!.z + 0.34]), kind: "bar" as const }
     : look.extra === "pod" ? { at: [-0.42, -0.14, 0.14, 0.42].map((x): V => [x, spec.roof!.y + 0.19, spec.roof!.z + 0.66]), kind: "rally" as const }
     : null;
-  const lights = ghost ? null : buildHeadlights(def.id, roofLamps);
+  const lights = ghost || sketch ? null : buildHeadlights(def.id, roofLamps);
   if (lights) { root.add(lights.group); disposers.push(() => lights.dispose()); }
 
   let steerAngle = 0, braking = false;
