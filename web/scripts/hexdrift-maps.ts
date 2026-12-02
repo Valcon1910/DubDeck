@@ -12,7 +12,8 @@ for (const m of MAPS) {
   for (const p of t.pieces) {
     // Same cell and level (or touching levels on slopes) collide.
     const k = `${p.x},${p.z},${p.y}`;
-    if (seen.has(k)) { console.log(`✗ ${m.name}: ${p.t} overlaps ${seen.get(k)} at ${k}`); bad = true; }
+    // A side road's last piece lies on the main road on purpose: that's where it joins.
+    if (seen.has(k) && !(p.side && p.endOut)) { console.log(`✗ ${m.name}: ${p.t} overlaps ${seen.get(k)} at ${k}`); bad = true; }
     seen.set(k, p.t);
   }
   const t0 = performance.now();

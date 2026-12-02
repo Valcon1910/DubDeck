@@ -326,6 +326,8 @@ export class Breakables {
     };
     const put = (k: BreakKind, x: number, z: number, yaw: number) => { if (free(x, z, KINDS[k].r)) spots.push({ k, x, z, yaw }); };
 
+    // Cones set out by hand (a tile map's shortcut), on the road itself.
+    for (const [x, z] of track.cones ?? []) spots.push({ k: "cone", x, z, yaw: R(Math.round(x * 10), Math.round(z * 10), 31) * 6.28 });
     if (track.road) this.roadSpots(track, plan, put, (k, x, y, z, yaw, stack) => { if (stack || spaced(x, z, KINDS[k].r)) spots.push({ k, x, z, yaw, y }); }, R);
     track.pieces.forEach((p, i) => {
       const [fx, fz] = DIRV[p.d];
@@ -450,7 +452,9 @@ export class Breakables {
         if (p.flags & GAP) continue;
         const salt = si * 7919 + i;
         const k = curv(i);
-        const edgeOf = (sd: number) => p.hw + ((p.flags & (sd < 0 ? WL : WR)) ? WALL_T + 0.9 : 1.5);
+        // Narrow tracks keep their roadside clear a little wider (room for the chase camera).
+        const hwE = st.room !== undefined && st.room > p.hw ? st.room : p.hw;
+        const edgeOf = (sd: number) => hwE + ((p.flags & (sd < 0 ? WL : WR)) ? WALL_T + 0.9 : 1.5);
         // Lamps every 30 m, alternating sides.
         if (plan.edge && i % 12 === 0) {
           const sd = (i / 12) % 2 ? 1 : -1;
@@ -462,7 +466,7 @@ export class Breakables {
         if (Math.abs(k) > 0.012 && i % 4 === 0) {
           const sd = k > 0 ? 1 : -1;
           if (!(p.flags & (sd < 0 ? WL : WR))) {
-            const o = p.hw + 1.8;
+            const o = hwE + 1.8;
             const [x, z] = at(p, sd * o);
             if (plan.sign && i % 8 === 0) put(plan.sign, x, z, yawOf2(-p.dx, -p.dz));
             else if (plan.curve) {
@@ -477,7 +481,7 @@ export class Breakables {
           for (const sd of [-1, 1]) {
             if (p.flags & (sd < 0 ? WL : WR)) continue;
             if (R(Math.floor(i / 24), sd + si * 3, 5) > 0.35) continue;
-            const [x, z] = at(p, sd * (p.hw + 3.2));
+            const [x, z] = at(p, sd * (hwE + 3.2));
             put("fence", x, z, yawOf2(p.dx, p.dz));
           }
         }

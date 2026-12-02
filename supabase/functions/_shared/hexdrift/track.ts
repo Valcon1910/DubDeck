@@ -33,6 +33,8 @@ export interface Piece {
   /** The road ends here (start, finish, or next to a gap): the slab's end face is solid. */
   endIn?: boolean;
   endOut?: boolean;
+  /** On a side road (a shortcut), not the route. */
+  side?: boolean;
 }
 
 /** Unit vectors (x, z) of the four directions. Right of d is d + 1. */
@@ -59,6 +61,8 @@ export interface Track {
   gaps: { x: number; z: number; y: number; d: Dir }[];
   /** Floating roads over open sky (no ground below). */
   sky?: boolean;
+  /** Traffic cones set out by hand (x, z), on the road: they mark a tile map's shortcut. */
+  cones?: [number, number][];
   /** The map's setting (city, canyon...), which decides what stands beside the road. */
   theme?: string;
   /** Free parts (studio editor), with their grid. */
@@ -163,7 +167,14 @@ export function groundAt(track: Track, px: number, py: number, pz: number, reach
 //   W+ / W- walls on / off   I+ / I- ice on / off
 // A number repeats the token: "S3" = three straights.
 
-export function buildTrack(recipe: string, opts: { sky?: boolean; theme?: string } = {}): Track {
+/**
+ * A side road off the route (a tile map's shortcut): its own recipe, driven
+ * from a cell, a level and a direction. No checkpoints on it; it isn't part
+ * of the line the autopilot follows.
+ */
+export interface Branch { at: [number, number, number, Dir]; recipe: string }
+
+export function buildTrack(recipe: string, opts: { sky?: boolean; theme?: string; branches?: Branch[]; cones?: [number, number][] } = {}): Track {
   const pieces: Piece[] = [];
   const gaps: Track["gaps"] = [];
   let gapped = true; // the start has an open end behind it
@@ -186,32 +197,47 @@ export function buildTrack(recipe: string, opts: { sky?: boolean; theme?: string
   add("start");
   centre(pieces[0], line);
   step();
-  for (const tok of recipe.trim().split(/\s+/)) {
-    const m = tok.match(/^([A-Z])([+-]?)(\d*)$/);
-    if (!m) throw new Error(`Bad track token ${tok}`);
-    const [, c, sign, n] = m;
-    if (c === "W") { wall = sign !== "-"; continue; }
-    if (c === "I") { ice = sign !== "-"; continue; }
-    for (let i = 0; i < (Number(n) || 1); i++) {
-      const t = ({ S: "straight", B: "boost", C: "checkpoint", F: "finish", L: "curveL", R: "curveR", U: "up", D: "down", J: "ramp" } as Record<string, PieceType>)[c];
-      if (c === "G") {
-        line.push(...gapLine(x, z, y, d));
-        gaps.push({ x, z, y, d });
-        gapped = true;
+  const drive = (rec: string, out: Track["line"] | null) => {
+    for (const tok of rec.trim().split(/\s+/)) {
+      const m = tok.match(/^([A-Z])([+-]?)(\d*)$/);
+      if (!m) throw new Error(`Bad track token ${tok}`);
+      const [, c, sign, n] = m;
+      if (c === "W") { wall = sign !== "-"; continue; }
+      if (c === "I") { ice = sign !== "-"; continue; }
+      for (let i = 0; i < (Number(n) || 1); i++) {
+        const t = ({ S: "straight", B: "boost", C: "checkpoint", F: "finish", L: "curveL", R: "curveR", U: "up", D: "down", J: "ramp" } as Record<string, PieceType>)[c];
+        if (c === "G") {
+          if (out) out.push(...gapLine(x, z, y, d));
+          gaps.push({ x, z, y, d });
+          gapped = true;
+          step();
+          continue;
+        }
+        if (!t || (!out && (t === "checkpoint" || t === "finish"))) throw new Error(`Bad track token ${tok}`);
+        const p = add(t);
+        if (out) centre(p, out);
+        if (t === "up") y++;
+        if (t === "down") y--;
+        if (t === "curveR") d = ((d + 1) % 4) as Dir;
+        if (t === "curveL") d = ((d + 3) % 4) as Dir;
         step();
-        continue;
       }
-      if (!t) throw new Error(`Bad track token ${tok}`);
-      const p = add(t);
-      centre(p, line);
-      if (t === "up") y++;
-      if (t === "down") y--;
-      if (t === "curveR") d = ((d + 1) % 4) as Dir;
-      if (t === "curveL") d = ((d + 3) % 4) as Dir;
-      step();
     }
-  }
+  };
+  drive(recipe, line);
   pieces[pieces.length - 1].endOut = true;
+  // Side roads go in before the finish (which stays the last piece).
+  const finishPiece = pieces.pop()!;
+  for (const b of opts.branches ?? []) {
+    [x, z, y, d] = b.at;
+    wall = false; ice = false; gapped = false; // (not true: that would close off the piece before it)
+    const from = pieces.length;
+    drive(b.recipe, null);
+    pieces[from].endIn = true;
+    pieces[pieces.length - 1].endOut = true;
+    for (let i = from; i < pieces.length; i++) pieces[i].side = true;
+  }
+  pieces.push(finishPiece);
   const cells = new Map<number, Piece[]>();
   for (const p of pieces) {
     const k = key(p.x, p.z);
@@ -219,14 +245,14 @@ export function buildTrack(recipe: string, opts: { sky?: boolean; theme?: string
   }
   const st = pieces[0];
   return {
-    pieces, cells, checkpoints: cp, start: st, line, gaps, sky: opts.sky, theme: opts.theme,
+    pieces, cells, checkpoints: cp, start: st, line, gaps, sky: opts.sky, theme: opts.theme, cones: opts.cones,
     spawn: { x: st.x * CELL, y: st.y * LEVEL, z: st.z * CELL, yaw: yawOf(st.d) }, grav: 1,
     minY: Math.min(...pieces.map((p) => p.y * LEVEL - (p.t === "down" ? LEVEL : 0))),
   };
 }
 
 /** Points along a piece's middle line, entry to exit. */
-function centre(p: Piece, out: Track["line"]) {
+export function centre(p: Piece, out: Track["line"]) {
   const [fx, fz] = DIRV[p.d];
   const [rx, rz] = DIRV[(p.d + 1) % 4];
   const cx = p.x * CELL, cz = p.z * CELL;

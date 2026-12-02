@@ -80,6 +80,8 @@ export interface AltDef {
   jump?: [number, number, number];
   /** It's the ground itself (no embankment). */
   flush?: boolean;
+  /** Scenery keeps clear as if the road were at least this wide each side (narrow tracks: room for the chase camera). */
+  room?: number;
 }
 
 export interface RoadDef {
@@ -293,7 +295,7 @@ export interface Seg {
 
 export interface Gate { x: number; y: number; z: number; yaw: number; fx: number; fz: number; hw: number; cp: number }
 
-export interface Strand { pts: Sample[]; alt: boolean }
+export interface Strand { pts: Sample[]; alt: boolean; room?: number }
 
 export interface Road {
   strands: Strand[];
@@ -620,7 +622,7 @@ export function buildRoad(def: RoadDef): Road {
   }
 
   const strands: Strand[] = [{ pts: main, alt: false }];
-  for (const a of def.alts ?? []) strands.push({ pts: altStrand(a, main, marks), alt: true });
+  for (const a of def.alts ?? []) strands.push({ pts: altStrand(a, main, marks), alt: true, room: a.room });
 
   // Segments and their indexes.
   const segs: Seg[] = [];
@@ -653,7 +655,7 @@ export function buildRoad(def: RoadDef): Road {
       };
       segs.push(sg);
       const big = a.hw > b.hw ? a.hw : b.hw;
-      if (!(sg.flags & GAP)) index(grid, RB, sg, big + 2.5);
+      if (!(sg.flags & GAP)) index(grid, RB, sg, (st.room !== undefined && st.room > big ? st.room : big) + 2.5);
       index(tgrid, TB, sg, big + L.fall + 18);
       if (a.x < x0) x0 = a.x;
       if (a.x > x1) x1 = a.x;
@@ -727,7 +729,8 @@ function altStrand(a: AltDef, main: Sample[], marks: Record<string, number>): Sa
     let fl = flush;
     if (jl > 0) {
       if (sv > gs - 18 && sv <= gs) { const q = (sv - (gs - 18)) / 18; py += jr * q * q; }
-      if (sv >= gs && sv < ge) fl |= GAP;
+      // Over the gap the (undriven) road keeps the lip's height, so the ramp's last stretch climbs right to the edge.
+      if (sv > gs && sv < ge) { fl |= GAP; py += jr; }
     }
     out.push({ x: px, y: py, z: pz, dx: 0, dz: 0, yaw: 0, s: sv, hw: w, bank, flags: fl, surf: a.surf ?? "asphalt" });
   }
@@ -963,7 +966,7 @@ export function roadTerrain(road: Road, x: number, z: number): RoadGround {
 }
 
 /** Shortest distance from (x, z) to any road (up to `max`). */
-export function roadDist(road: Road, x: number, z: number, max: number): number {
+export function roadDist(road: Road, x: number, z: number, max: number, room = false): number {
   let best = max;
   const i0 = Math.floor((x - max) / RB), i1 = Math.floor((x + max) / RB);
   const j0 = Math.floor((z - max) / RB), j1 = Math.floor((z + max) / RB);
@@ -973,7 +976,9 @@ export function roadDist(road: Road, x: number, z: number, max: number): number 
       if (!list) continue;
       for (const sg of list) {
         const q = near(sg, x, z);
-        const hw = sg.hw0 + (sg.hw1 - sg.hw0) * q.t;
+        let hw = sg.hw0 + (sg.hw1 - sg.hw0) * q.t;
+        const rm = room ? road.strands[sg.strand]!.room : undefined;
+        if (rm !== undefined && hw < rm) hw = rm;
         const d = q.d - hw;
         if (d < best) best = d < 0 ? 0 : d;
       }
