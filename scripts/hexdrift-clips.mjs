@@ -23,7 +23,7 @@ const W = 640, H = 400, FPS = 30, SECONDS = 8;
 const TUNE = { "sky-kingdom": { look: 3, corner: 15, gain: 3.6 }, interstellar: { look: 1, corner: 11, gain: 2.4 } };
 
 const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
-const page = await browser.newPage({ viewport: { width: W, height: H } });
+let page = await browser.newPage({ viewport: { width: W, height: H } });
 await page.goto(`${base}/#/games`);
 const ids = await page.evaluate(async () => {
   const m = await import("/src/hexdrift/maps.ts");
@@ -31,8 +31,9 @@ const ids = await page.evaluate(async () => {
 });
 for (const id of ids) {
   if (only.length && !only.includes(id)) continue;
-  // A fresh page for each map (otherwise the last map's game is still the one hooked up).
-  await page.goto("about:blank");
+  // A fresh tab for each map (otherwise the last map's game is still the one hooked up).
+  if (page) await page.close();
+  page = await browser.newPage({ viewport: { width: W, height: H } });
   await page.goto(`${base}/#/hexdrift/${id}`);
   await page.waitForFunction(() => window.__hexdrift);
   // Take over the clock, wait for the world to load, and skip the flyover.
