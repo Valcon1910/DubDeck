@@ -512,7 +512,7 @@ function formula(k: Kit, look: Look): Spec {
     k.rod("trim", [s * inner, 0.3, w.z - 0.15], [s * (Math.abs(w.x) - 0.2), w.r - 0.12, w.z], 0.022);
     k.rod("trim", [s * inner, 0.42, w.z - 0.2], [s * (Math.abs(w.x) - 0.2), w.r + 0.08, w.z], 0.018);
   }
-  return { wheels, rim: "covered", tyre: "slick", wing: { z: -2.3, y: 0.55, w: 0.68 }, roof: { z: -0.45, y: 1.04 }, exhausts: [[0, 0.56, -2.28]] };
+  return { wheels, rim: "covered", tyre: "slick", wing: { z: -2.3, y: 0.55, w: 0.68 }, roof: { z: -1.25, y: 0.9 }, exhausts: [[0, 0.56, -2.28]] };
 }
 
 // ── The newer cars: a simple stand-in shape (shown for a moment while the
@@ -594,75 +594,182 @@ function endura(k: Kit): Spec {
 
 const BUILDERS: Record<string, (k: Kit, look: Look) => Spec> = { coupe, furia, rig, zenith, formula, brawler, kaze, scrambler, dune, endura };
 
+// ── Fitting add-ons to the body ──────────────────────────────────────────────
+// Wings and roof parts stand on the body's real surface: the top of every
+// triangle is rasterised into a small height map, so feet, struts and bases
+// reach down to the panel under them and nothing sinks into the body or floats
+// above it, whatever the car and the combination.
+const HF_X0 = -1.5, HF_Z0 = -3.3, HF_STEP = 0.04, HF_NX = 76, HF_NZ = 166;
+type Top = (x: number, z: number) => number;
+const NONE = -1e9;
+const topCache = new Map<string, Top>();
+
+function heightMap(geos: Iterable<THREE.BufferGeometry>): Top {
+  const h = new Float32Array(HF_NX * HF_NZ).fill(NONE);
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  for (const g of geos) {
+    const pos = g.attributes.position as THREE.BufferAttribute | undefined;
+    if (!pos) continue;
+    const idx = g.index;
+    const n = idx ? idx.count : pos.count;
+    for (let t = 0; t + 2 < n; t += 3) {
+      a.fromBufferAttribute(pos, idx ? idx.getX(t) : t);
+      b.fromBufferAttribute(pos, idx ? idx.getX(t + 1) : t + 1);
+      c.fromBufferAttribute(pos, idx ? idx.getX(t + 2) : t + 2);
+      const d = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z);
+      if (Math.abs(d) < 1e-7) continue; // seen edge-on from above
+      const i0 = Math.max(0, Math.floor((Math.min(a.x, b.x, c.x) - HF_X0) / HF_STEP)), i1 = Math.min(HF_NX - 1, Math.ceil((Math.max(a.x, b.x, c.x) - HF_X0) / HF_STEP));
+      const j0 = Math.max(0, Math.floor((Math.min(a.z, b.z, c.z) - HF_Z0) / HF_STEP)), j1 = Math.min(HF_NZ - 1, Math.ceil((Math.max(a.z, b.z, c.z) - HF_Z0) / HF_STEP));
+      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+        const x = HF_X0 + i * HF_STEP, z = HF_Z0 + j * HF_STEP;
+        const l1 = ((b.z - c.z) * (x - c.x) + (c.x - b.x) * (z - c.z)) / d;
+        const l2 = ((c.z - a.z) * (x - c.x) + (a.x - c.x) * (z - c.z)) / d;
+        const l3 = 1 - l1 - l2;
+        if (l1 < -0.02 || l2 < -0.02 || l3 < -0.02) continue;
+        const y = l1 * a.y + l2 * b.y + l3 * c.y;
+        const k = i * HF_NZ + j;
+        if (y > h[k]!) h[k] = y;
+      }
+    }
+  }
+  return (x, z) => {
+    const i = Math.round((x - HF_X0) / HF_STEP), j = Math.round((z - HF_Z0) / HF_STEP);
+    if (i < 0 || j < 0 || i >= HF_NX || j >= HF_NZ) return NONE;
+    return h[i * HF_NZ + j]!;
+  };
+}
+
+/** The highest point of the body over a patch (x0..x1, z0..z1), or `or` where there's nothing. */
+function highest(top: Top, x0: number, x1: number, z0: number, z1: number, or: number) {
+  let m = NONE;
+  for (let x = x0; x <= x1 + 1e-6; x += HF_STEP) for (let z = z0; z <= z1 + 1e-6; z += HF_STEP) m = Math.max(m, top(x, z));
+  return m > NONE ? m : or;
+}
+
+/** A post from the body up to y (a short block, at least a stub). */
+function post(k: Kit, p: Part, x: number, z: number, from: number, to: number, w = 0.05, d = 0.06) {
+  const h = Math.max(0.03, to - from);
+  k.box(p, w, h + 0.04, d, x, from + h / 2 - 0.02, z);
+}
+
 /** Wing options from the garage (cars with their own wings keep them). */
-function addWing(k: Kit, kind: string, wing: { z: number; y: number; w: number }) {
-  const { z, y, w } = wing;
-  const plane = (yy: number, d: number, tilt: number) => {
-    k.box("accent", w * 2.3, 0.05, d, 0, yy, z, tilt);
-    k.both((s) => k.box("trim", 0.03, 0.22, d + 0.05, s * w * 1.16, yy + 0.04, z));
+function addWing(k: Kit, kind: string, wing: { z: number; y: number; w: number }, top: Top) {
+  const { z, w } = wing;
+  const deck = (x: number, zz: number) => { const v = top(x, zz); return v > NONE ? v : wing.y; };
+  const over = (d: number, zc = z) => highest(top, -w * 1.15, w * 1.15, zc - d / 2 - 0.06, zc + d / 2 + 0.06, wing.y);
+  const plane = (yy: number, d: number, tilt: number, zc = z) => {
+    k.box("accent", w * 2.3, 0.05, d, 0, yy, zc, tilt);
+    // End plates, with a little cut-out look from a darker strip.
+    k.both((s) => {
+      k.box("trim", 0.03, 0.24, d + 0.08, s * w * 1.16, yy + 0.03, zc);
+      k.box("gloss", 0.035, 0.03, d + 0.1, s * w * 1.16, yy + 0.16, zc);
+    });
   };
   if (kind === "high" || kind === "twin") {
-    plane(y + 0.45, 0.5, 0.08);
-    if (kind === "twin") plane(y + 0.72, 0.36, 0.14);
-    k.both((s) => k.box("trim", 0.05, 0.46, 0.14, s * 0.6, y + 0.22, z + 0.1));
+    const sz = z + 0.1;
+    const yy = Math.max(Math.max(deck(0.6, sz), deck(-0.6, sz)) + 0.42, over(0.5) + 0.16);
+    plane(yy, 0.5, 0.08);
+    if (kind === "twin") plane(yy + 0.27, 0.36, 0.14, z - 0.04);
+    k.both((s) => {
+      post(k, "trim", s * 0.6, sz, deck(s * 0.6, sz), yy, 0.05, 0.14);
+      // A foot plate where the strut meets the deck.
+      k.box("trim", 0.12, 0.02, 0.2, s * 0.6, deck(s * 0.6, sz) + 0.01, sz);
+    });
   } else if (kind === "swan") {
-    plane(y + 0.7, 0.55, 0.06);
-    k.both((s) => k.box("trim", 0.05, 0.8, 0.12, s * 0.5, y + 0.4, z + 0.25, -0.45));
+    // Swan necks: posts from the deck that curl over and hold the plane from above.
+    const yy = Math.max(deck(0, z) + 0.7, over(0.55) + 0.22);
+    plane(yy, 0.55, 0.06);
+    k.both((s) => {
+      const x = s * 0.5, b = deck(x, z + 0.42);
+      k.rod("trim", [x, b, z + 0.42], [x, yy + 0.16, z + 0.12], 0.035);
+      k.rod("trim", [x, yy + 0.16, z + 0.12], [x, yy + 0.04, z - 0.12], 0.03);
+      k.box("trim", 0.1, 0.02, 0.16, x, b + 0.01, z + 0.42);
+    });
   } else if (kind === "low") {
-    k.box("accent", w * 2, 0.06, 0.28, 0, y + 0.03, z, 0.3);
+    // A lip on the very edge of the boot lid.
+    const y0 = deck(0, z);
+    k.box("accent", w * 2, 0.05, 0.26, 0, y0 + 0.035, z, 0.3);
+    k.box("gloss", w * 2, 0.02, 0.02, 0, y0 + 0.075, z - 0.12);
   } else if (kind === "duck") {
     // A body-coloured ducktail kicked up off the tail, with a black lip.
-    k.box("paint", w * 2.05, 0.07, 0.36, 0, y + 0.05, z - 0.02, 0.22);
-    k.box("gloss", w * 2.0, 0.035, 0.03, 0, y + 0.11, z - 0.19);
+    const y0 = deck(0, z);
+    k.box("paint", w * 2.05, 0.07, 0.36, 0, y0 + 0.045, z - 0.02, 0.22);
+    k.box("gloss", w * 2.0, 0.035, 0.03, 0, y0 + 0.11, z - 0.19);
   } else if (kind === "gt") {
     // A big GT wing: a deep main plane with a gurney flap, tall end plates,
     // two struts off the trunk.
-    const yy = y + 0.5;
+    const yy = Math.max(Math.max(deck(0.42, z), deck(-0.42, z)) + 0.48, over(0.6, z - 0.05) + 0.16);
     k.box("accent", w * 2.35, 0.05, 0.56, 0, yy, z - 0.05, 0.06);
     k.box("gloss", w * 2.3, 0.07, 0.025, 0, yy + 0.04, z - 0.33);
     k.both((s) => {
       k.plate("trim", [[z + 0.28, yy - 0.2], [z - 0.42, yy - 0.16], [z - 0.4, yy + 0.16], [z + 0.2, yy + 0.1]], 0.03, s * w * 1.19);
-      k.plate("trim", [[z + 0.06, y], [z - 0.1, y], [z - 0.04, yy], [z + 0.12, yy]], 0.04, s * 0.42);
+      const b = deck(s * 0.42, z);
+      k.plate("trim", [[z + 0.06, b - 0.02], [z - 0.1, b - 0.02], [z - 0.04, yy], [z + 0.12, yy]], 0.04, s * 0.42);
+      k.box("trim", 0.12, 0.02, 0.24, s * 0.42, b + 0.01, z);
     });
   }
 }
 
-function addExtra(k: Kit, kind: string, roof: { z: number; y: number }) {
-  const { z, y } = roof;
+function addExtra(k: Kit, kind: string, roof: { z: number; y: number }, top: Top) {
+  const { z } = roof;
+  const at = (x: number, zz: number) => { const v = top(x, zz); return v > NONE ? v : roof.y; };
+  const above = (x0: number, x1: number, z0: number, z1: number) => highest(top, x0, x1, z0, z1, roof.y);
   if (kind === "antenna") {
-    k.rod("trim", [0.35, y - 0.02, z - 0.5], [0.35, y + 0.9, z - 0.75], 0.018);
-    const tip = new THREE.SphereGeometry(0.06, 8, 6); tip.translate(0.35, y + 0.92, z - 0.76); k.add("accent", tip);
+    const b = at(0.35, z - 0.5);
+    k.box("trim", 0.08, 0.03, 0.12, 0.35, b + 0.01, z - 0.5);
+    k.rod("trim", [0.35, b, z - 0.5], [0.35, b + 0.9, z - 0.75], 0.016);
+    const tip = new THREE.SphereGeometry(0.05, 8, 6); tip.translate(0.35, b + 0.92, z - 0.76); k.add("accent", tip);
   } else if (kind === "lights") {
-    k.box("trim", 1.4, 0.12, 0.2, 0, y + 0.06, z + 0.2);
-    for (let i = -2; i <= 2; i++) k.box("lamp", 0.2, 0.08, 0.04, i * 0.27, y + 0.06, z + 0.31);
+    // A light bar on two brackets at the front of the roof.
+    const zb = z + 0.2, y = above(-0.72, 0.72, zb - 0.12, zb + 0.12) + 0.1;
+    k.box("trim", 1.42, 0.13, 0.2, 0, y, zb);
+    k.box("gloss", 1.36, 0.1, 0.02, 0, y, zb + 0.1);
+    for (let i = -2; i <= 2; i++) k.box("lamp", 0.2, 0.07, 0.03, i * 0.27, y, zb + 0.115);
+    k.both((s) => post(k, "trim", s * 0.6, zb, at(s * 0.6, zb), y - 0.06, 0.05, 0.12));
   } else if (kind === "fin") {
-    k.plate("accent", [[z - 0.9, y - 0.05], [z + 0.1, y - 0.05], [z - 0.6, y + 0.42], [z - 0.9, y + 0.38]], 0.06, 0);
+    // A shark fin along the middle of the roof, its base on the panel.
+    const zb = z - 0.9, zf = z + 0.1;
+    let yb = at(0, zb), yf = at(0, zf), ym = at(0, z - 0.6);
+    // Under a roll cage: stand on the cage instead of hiding beneath it.
+    const cage = above(-0.06, 0.06, zb, zf);
+    if (cage - Math.max(yb, yf) > 0.12) yb = yf = ym = cage;
+    k.plate("accent", [[zb, yb - 0.04], [zf, yf - 0.04], [z - 0.6, ym + 0.42], [zb, yb + 0.38]], 0.06, 0);
   } else if (kind === "rack") {
-    // Roof rails on short legs, cross bars and a spare tyre lying on them.
-    const top = y + 0.1;
-    k.both((s) => {
-      k.rod("trim", [s * 0.58, top, z + 0.75], [s * 0.58, top, z - 0.75], 0.022);
-      for (const dz of [0.7, -0.7]) k.box("trim", 0.06, 0.1, 0.06, s * 0.58, y + 0.05, z + dz);
-    });
-    for (const dz of [-0.45, 0, 0.45]) k.rod("trim", [-0.6, top + 0.02, z + dz], [0.6, top + 0.02, z + dz], 0.018);
-    const t = new THREE.TorusGeometry(0.3, 0.1, 8, 18); t.rotateX(Math.PI / 2); t.translate(0, top + 0.13, z - 0.05); k.add("trim", t);
-    const h = new THREE.CylinderGeometry(0.21, 0.21, 0.1, 14); h.translate(0, top + 0.12, z - 0.05); k.add("metal", h);
+    // Roof rails on legs, cross bars and a spare tyre strapped on.
+    const feet: [number, number][] = [[0.58, 0.7], [0.58, -0.7], [-0.58, 0.7], [-0.58, -0.7]];
+    const top0 = Math.max(above(-0.62, 0.62, z - 0.75, z + 0.75), ...feet.map(([x, dz]) => at(x, z + dz))) + 0.1;
+    k.both((s) => k.rod("trim", [s * 0.58, top0, z + 0.78], [s * 0.58, top0, z - 0.78], 0.022));
+    for (const [x, dz] of feet) post(k, "trim", x, z + dz, at(x, z + dz), top0, 0.06, 0.06);
+    for (const dz of [-0.45, 0, 0.45]) k.rod("trim", [-0.6, top0 + 0.02, z + dz], [0.6, top0 + 0.02, z + dz], 0.018);
+    const t = new THREE.TorusGeometry(0.3, 0.1, 8, 18); t.rotateX(Math.PI / 2); t.translate(0, top0 + 0.13, z - 0.05); k.add("trim", t);
+    const hub = new THREE.CylinderGeometry(0.21, 0.21, 0.1, 14); hub.translate(0, top0 + 0.12, z - 0.05); k.add("metal", hub);
+    k.both((s) => k.box("accent", 0.04, 0.012, 0.8, s * 0.1, top0 + 0.235, z - 0.05)); // straps
   } else if (kind === "pod") {
     // A rally light pod: four big round lamps on a bar over the windscreen.
-    k.box("trim", 1.2, 0.05, 0.08, 0, y + 0.08, z + 0.55);
-    k.both((s) => k.box("trim", 0.04, 0.09, 0.04, s * 0.5, y + 0.03, z + 0.5));
+    const zb = z + 0.55, y = above(-0.62, 0.62, zb - 0.1, zb + 0.1) + 0.08;
+    k.box("trim", 1.2, 0.05, 0.08, 0, y, zb);
+    k.both((s) => post(k, "trim", s * 0.5, zb - 0.05, at(s * 0.5, zb - 0.05), y, 0.04, 0.04));
     for (const x of [-0.42, -0.14, 0.14, 0.42]) {
-      const c = new THREE.CylinderGeometry(0.11, 0.12, 0.12, 14); c.rotateX(Math.PI / 2); c.translate(x, y + 0.19, z + 0.58); k.add("trim", c);
-      const l = new THREE.CircleGeometry(0.095, 14); l.translate(x, y + 0.19, z + 0.645); k.add("lamp", l);
+      const c = new THREE.CylinderGeometry(0.11, 0.12, 0.12, 14); c.rotateX(Math.PI / 2); c.translate(x, y + 0.11, zb + 0.03); k.add("trim", c);
+      const l = new THREE.CircleGeometry(0.095, 14); l.translate(x, y + 0.11, zb + 0.095); k.add("lamp", l);
+      const r = new THREE.TorusGeometry(0.1, 0.012, 6, 16); r.translate(x, y + 0.11, zb + 0.095); k.add("chrome", r);
     }
   } else if (kind === "box") {
-    // A sleek roof box on two bars.
-    k.both((s) => k.rod("trim", [s * 0.55, y + 0.06, z + 0.45], [s * 0.55, y + 0.06, z - 0.45], 0.02));
-    for (const dz of [0.35, -0.35]) k.box("trim", 1.16, 0.04, 0.06, 0, y + 0.06, z + dz);
-    const b = new THREE.SphereGeometry(1, 16, 10); b.scale(0.42, 0.14, 0.82); b.translate(0, y + 0.19, z - 0.05); k.add("gloss", b);
+    // A sleek roof box on two bars, each on its own feet.
+    const y = above(-0.6, 0.6, z - 0.5, z + 0.5) + 0.07;
+    for (const dz of [0.35, -0.35]) {
+      k.box("trim", 1.16, 0.04, 0.06, 0, y, z + dz);
+      k.both((s) => post(k, "trim", s * 0.55, z + dz, at(s * 0.55, z + dz), y, 0.06, 0.08));
+    }
+    const b = new THREE.SphereGeometry(1, 16, 10); b.scale(0.42, 0.14, 0.82); b.translate(0, y + 0.15, z - 0.05); k.add("gloss", b);
+    k.box("trim", 0.02, 0.03, 1.2, 0.42, y + 0.15, z - 0.05);
+    k.box("trim", 0.02, 0.03, 1.2, -0.42, y + 0.15, z - 0.05);
   } else if (kind === "scoop") {
-    k.plate("paint", [[z - 0.4, y - 0.04], [z + 0.45, y - 0.04], [z + 0.3, y + 0.24], [z - 0.2, y + 0.26]], 0.6, 0);
-    k.box("trim", 0.5, 0.18, 0.03, 0, y + 0.11, z + 0.36);
+    // A roof scoop, its base following the panel.
+    const yb = at(0, z - 0.4), yf = at(0, z + 0.45);
+    k.plate("paint", [[z - 0.4, yb - 0.05], [z + 0.45, yf - 0.05], [z + 0.3, Math.max(yb, yf) + 0.24], [z - 0.2, Math.max(yb, yf) + 0.26]], 0.6, 0);
+    k.box("trim", 0.5, 0.18, 0.03, 0, Math.max(yb, yf) + 0.11, z + 0.36);
+    k.box("gloss", 0.44, 0.12, 0.02, 0, Math.max(yb, yf) + 0.11, z + 0.37);
   }
 }
 
@@ -882,12 +989,17 @@ export function buildCar(opts: CarOptions = {}): CarModel {
   // so the body can be swapped when its model arrives.
   const kb = new Kit();
   const spec = build(kb, look);
-  const k = new Kit();
-  if (spec.wing && look.wing !== "none") addWing(k, look.wing === "stock" ? (def.id === "zenith" ? "high" : "none") : look.wing, spec.wing);
-  if (spec.roof && look.extra !== "none") addExtra(k, look.extra, spec.roof);
-  for (const [x, y, z] of spec.exhausts) {
-    const p = new THREE.CylinderGeometry(0.065, 0.075, 0.25, 10); p.rotateX(Math.PI / 2); p.translate(x, y, z + 0.06); k.add("chrome", p);
-  }
+  /** The add-ons (wing, roof part, pipes), fitted to a body's surface. */
+  const addons = (top: Top) => {
+    const k = new Kit();
+    if (spec.wing && look.wing !== "none") addWing(k, look.wing === "stock" ? (def.id === "zenith" ? "high" : "none") : look.wing, spec.wing, top);
+    if (spec.roof && look.extra !== "none") addExtra(k, look.extra, spec.roof, top);
+    for (const [x, y, z] of spec.exhausts) {
+      const p = new THREE.CylinderGeometry(0.065, 0.075, 0.25, 10); p.rotateX(Math.PI / 2); p.translate(x, y, z + 0.06); k.add("chrome", p);
+    }
+    return k;
+  };
+  const plain = (spec.wing && look.wing !== "none" && !(look.wing === "stock" && def.id !== "zenith")) || (spec.roof && look.extra !== "none");
 
   const root = new THREE.Group();
   const geos: THREE.BufferGeometry[] = [];
@@ -936,12 +1048,16 @@ export function buildCar(opts: CarOptions = {}): CarModel {
     };
   /** Small parts hidden further away (setDetail). */
   const small: THREE.Object3D[] = [];
-  for (const [p, g] of k.build()) {
-    geos.push(g);
-    const m = new THREE.Mesh(g, M[p]);
-    root.add(m);
-    small.push(m);
-  }
+  const addGroup = new THREE.Group();
+  root.add(addGroup);
+  small.push(addGroup);
+  const addGeos: THREE.BufferGeometry[] = [];
+  const fit = (top: Top) => {
+    addGroup.clear();
+    for (const g of addGeos.splice(0)) g.dispose();
+    for (const [p, g] of addons(top).build()) { addGeos.push(g); addGroup.add(new THREE.Mesh(g, M[p])); }
+  };
+  disposers.push(() => { for (const g of addGeos) g.dispose(); });
   const bodyGroup = new THREE.Group();
   root.add(bodyGroup);
   let dead = false;
@@ -952,11 +1068,16 @@ export function buildCar(opts: CarOptions = {}): CarModel {
     // Shared by every car with this body: never disposed here.
     for (const [p, g] of body.main) bodyGroup.add(new THREE.Mesh(g, M[p]));
     if (look.wing === "stock") for (const [p, g] of body.wing) bodyGroup.add(new THREE.Mesh(g, M[p]));
+    // The add-ons stand on this body's real surface (measured once per body).
+    let top = topCache.get(def.id);
+    if (!top && plain) { top = heightMap(body.main.values()); topCache.set(def.id, top); }
+    fit(top ?? (() => NONE));
   };
   const ready = bodies.get(def.id);
   if (ready) useBody(ready);
   else {
     for (const [p, g] of kb.build()) { lofted.push(g); bodyGroup.add(new THREE.Mesh(g, M[p])); }
+    fit(plain ? heightMap(lofted) : () => NONE);
     void loadBody(def.id).then((body) => { if (body && !dead) useBody(body); });
   }
   const tailM = M.tail as THREE.MeshBasicMaterial;
