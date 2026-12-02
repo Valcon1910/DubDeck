@@ -111,7 +111,7 @@ export class Game {
   private storm: { hemi: THREE.HemisphereLight; base: number; next: number; t: number } | null = null;
   private wrTrail = new Trail({ style: "ribbon", color: "#ffe27a", color2: "#ff9a1a" }, false, 0.75);
   /** What happened in the steps since the last frame. */
-  private ev = { hit: 0, land: 0, cp: 0, boost: false };
+  private ev = { hit: 0, land: 0, cp: 0, boost: false, splash: false };
   private audio: RaceAudio;
   private prevBoost = 0;
   private shake = 0;
@@ -122,6 +122,9 @@ export class Game {
   private coast: { x: number; y: number; z: number; yaw: number; yaw0: number; dx: number; dz: number; v: number; v0: number; dec: number; spin: number } | null = null;
   private slow = 1;
   private flash: HTMLDivElement;
+  /** Blue over the picture while the car sinks. */
+  private water: HTMLDivElement;
+  private waterK = -1;
   private boostClass = false;
   private camLift = 0;
   private biomeId: MapDef["biome"];
@@ -264,6 +267,9 @@ export class Game {
     this.flash = document.createElement("div");
     this.flash.className = "hx-flash";
     host.append(this.flash);
+    this.water = document.createElement("div");
+    this.water.className = "hx-water";
+    host.append(this.water);
 
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(canvas);
@@ -623,7 +629,7 @@ export class Game {
     this.prev = this.cur;
     this.camYaw = this.race.car.yaw;
     this.camInit = false;
-    this.ev = { hit: 0, land: 0, cp: 0, boost: false };
+    this.ev = { hit: 0, land: 0, cp: 0, boost: false, splash: false };
     this.prevBoost = this.race.car.boosting;
   }
 
@@ -647,6 +653,7 @@ export class Game {
     if (car.land > this.ev.land) this.ev.land = car.land;
     if (this.race.splits.length > before) this.ev.cp++;
     if (car.boosting === 39 && this.prevBoost < 38) this.ev.boost = true;
+    if (car.sink === 1) this.ev.splash = true;
     this.prevBoost = car.boosting;
     this.stepGhost(this.ghost);
     this.stepGhost(this.wr);
@@ -697,7 +704,7 @@ export class Game {
     this.smoke.clear(); this.glow.clear(); this.skids.clear();
     this.world.breakables.reset();
     this.coast = null; this.slow = 1; this.shake = 0; this.cheer = 0;
-    this.ev = { hit: 0, land: 0, cp: 0, boost: false };
+    this.ev = { hit: 0, land: 0, cp: 0, boost: false, splash: false };
     this.prevBoost = 0;
     this.flash.classList.remove("on");
     this.prev = this.cur = snap(this.race);
@@ -1002,6 +1009,24 @@ export class Game {
       // A real crash for a big hit; knocks and thumps for the rest.
       if (now - this.hitSoundAt > 140) { play(ev.hit > 22 ? "crash" : "impact", k); this.hitSoundAt = now; }
     }
+    // Into the water: a splash, then the picture goes under.
+    if (ev.splash) {
+      const sea = this.race.track.road?.land.sea ?? y;
+      const k = Math.min(1, Math.hypot(car.vx, car.vy, car.vz) / 40);
+      for (let i = 0; i < 40 + k * 50; i++) {
+        const a = Math.random() * Math.PI * 2, r = Math.random();
+        this.smoke.emit({ x: x + Math.cos(a) * r * 2, y: sea + 0.2, z: z + Math.sin(a) * r * 2, vx: Math.cos(a) * (2 + 6 * r) + car.vx * 0.2, vy: 6 + Math.random() * (8 + 10 * k), vz: Math.sin(a) * (2 + 6 * r) + car.vz * 0.2, spread: 2, color: i % 3 ? "#e8f6ff" : "#9fd6ef", size: 0.5 + Math.random() * 0.6, grow: 1.6, life: 0.9 + Math.random() * 0.6, alpha: 0.85, gravity: 20, drag: 0.6 });
+      }
+      for (let i = 0; i < 18; i++) {
+        const a = (i / 18) * Math.PI * 2;
+        this.smoke.emit({ x, y: sea + 0.1, z, vx: Math.cos(a) * 7, vy: 0.3, vz: Math.sin(a) * 7, color: "#ffffff", size: 1.2, grow: 3, life: 1.2, alpha: 0.5, drag: 2.4 });
+      }
+      this.shake = Math.max(this.shake, 0.3 + k * 0.4);
+      play("land", 1);
+      ev.land = 0;
+    }
+    const wk = car.sink > 0 ? Math.min(1, car.sink / 32) : 0;
+    if (wk !== this.waterK) { this.waterK = wk; this.water.style.opacity = String(wk); }
     // Hard landings: a puff of whatever is underfoot.
     if (ev.land > 7 && running) {
       const k = Math.min(1, ev.land / 30);
@@ -1025,7 +1050,7 @@ export class Game {
       if (chip) { chip.classList.remove("hx-cp-flash"); void chip.offsetWidth; chip.classList.add("hx-cp-flash"); }
     }
     if (ev.boost) play("boost");
-    this.ev = { hit: 0, land: 0, cp: 0, boost: false };
+    this.ev = { hit: 0, land: 0, cp: 0, boost: false, splash: false };
     const boosting = car.boosting > 0 && running;
     if (boosting !== this.boostClass) { this.boostClass = boosting; this.canvas.parentElement?.classList.toggle("hx-boosting", boosting); }
     if (boosting && Math.random() < dt * 50) {
@@ -1340,6 +1365,7 @@ export class Game {
     this.wrTrail.dispose();
     this.smoke.dispose(); this.glow.dispose(); this.skids.dispose(); this.weather.dispose();
     this.flash.remove();
+    this.water.remove();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
     this.canvas.remove();

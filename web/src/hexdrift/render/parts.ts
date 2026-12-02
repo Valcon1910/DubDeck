@@ -2,7 +2,7 @@
 // glowing for boost and kill) so even hundreds of them cost two draw calls.
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { pipeAxes, pipePoint, pipeTop, type Loop, type Road } from "../sim/road.ts";
+import { LOOP_RAIL, loopPoint, pipeAxes, pipePoint, pipeTop, type Road } from "../sim/road.ts";
 import type { Mat, Part, Parts } from "../sim/parts.ts";
 
 export const MAT_COLOR: Record<Mat, string> = { solid: "#9aa3b5", bouncy: "#ff4fa3", ice: "#bfe9ff", boost: "#22e3ff", kill: "#ff3346" };
@@ -67,18 +67,6 @@ export function buildParts(group: THREE.Group, parts: Parts | undefined, geos: T
     group.add(new THREE.Mesh(g, m));
   }
   for (const g of [...lit, ...glow]) g.dispose();
-}
-
-/** A point on a loop: θ round it (radians), lat across (m), lifted `up` off the surface. */
-export function loopPoint(L: Loop, th: number, lat: number, up = 0): [number, number, number] {
-  const sn = Math.sin(th), cs = Math.cos(th);
-  const side = L.off * th / (Math.PI * 2) + lat;
-  const r = L.r - up;
-  return [
-    L.x + r * L.fx * sn + L.rx * side,
-    L.y + L.r - r * cs,
-    L.z + r * L.fz * sn + L.rz * side,
-  ];
 }
 
 /** Wall rides: the road curling up the inside of a pipe and back down, with edges, rails and a thick underside. */
@@ -164,8 +152,8 @@ export function buildLoops(group: THREE.Group, road: Road, geos: THREE.BufferGeo
       }
       // Rails on both edges.
       for (const e of [-hw, hw]) {
-        quad(loopPoint(L, t0, e), loopPoint(L, t1, e), loopPoint(L, t1, e, 1.1), loopPoint(L, t0, e, 1.1), R);
-        quad(loopPoint(L, t0, e, 1.1), loopPoint(L, t1, e, 1.1), loopPoint(L, t1, e), loopPoint(L, t0, e), R);
+        quad(loopPoint(L, t0, e), loopPoint(L, t1, e), loopPoint(L, t1, e, LOOP_RAIL), loopPoint(L, t0, e, LOOP_RAIL), R);
+        quad(loopPoint(L, t0, e, LOOP_RAIL), loopPoint(L, t1, e, LOOP_RAIL), loopPoint(L, t1, e), loopPoint(L, t0, e), R);
       }
     }
   }

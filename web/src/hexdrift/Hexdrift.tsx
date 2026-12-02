@@ -2,7 +2,7 @@
 // the HUD, the finish screen and Gaming Mode; the game itself is in game.ts.
 // Loaded only when someone opens it, so it adds nothing to the rest of the site.
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { ALL_MAPS, DIFFICULTIES, DIFFICULTY_NOTES, MAPS, BIOMES, medalFor, type MapDef, type Medal } from "./maps.ts";
+import { ALL_MAPS, DIFFICULTIES, DIFFICULTY_NOTES, LEGACY_NOTE, MAPS, BIOMES, medalFor, ratingOf, type MapDef, type Medal } from "./maps.ts";
 import type { PartyRun } from "./party.tsx";
 import { clipOf, thumbOf } from "./thumbs.ts";
 import { isRoomCode } from "./room.ts";
@@ -512,9 +512,10 @@ function MapSelect() {
     <div className="hx-menu hx-maps-page">
       <TopBar back={{ href: "#/hexdrift", label: "Home" }} />
       <h1 className="hx-h1"><IconRoute size={28} />Choose a map</h1>
-      {DIFFICULTIES.map((d) => ({ d, list: MAPS.filter((m) => m.difficulty === d) })).filter((g) => g.list.length).map(({ d, list }) => (
+      {[...DIFFICULTIES.map((d) => ({ d: d as string, note: DIFFICULTY_NOTES[d], list: MAPS.filter((m) => !m.legacy && m.difficulty === d) })),
+        { d: "Legacy", note: LEGACY_NOTE, list: MAPS.filter((m) => m.legacy) }].filter((g) => g.list.length).map(({ d, note, list }) => (
       <section key={d} className="hx-maps-group">
-        <h2 className="hx-maps-head"><span className={`hx-diff hx-diff-${d.toLowerCase()}`}>{d}</span><small>{DIFFICULTY_NOTES[d]}</small></h2>
+        <h2 className="hx-maps-head"><span className={`hx-diff hx-diff-${d.toLowerCase()}`}>{d}</span><small>{note}</small></h2>
       <ul className="hx-maps">
         {list.map((m) => { const i = MAPS.indexOf(m);
           const best = bests?.get(m.id) ?? null;
@@ -530,7 +531,7 @@ function MapSelect() {
                 <MapArt map={m} live={hover === m.id} />
                 <span className="hx-map-text">
                   <strong>{m.name}</strong>
-                  <span className="hx-map-tags"><em>{b.name}</em><em className={`hx-diff hx-diff-${m.difficulty.toLowerCase()}`}>{m.difficulty}</em></span>
+                  <span className="hx-map-tags"><em>{b.name}</em>{!m.legacy && <em className={`hx-diff hx-diff-${m.difficulty.toLowerCase()}`}>{m.difficulty}</em>}</span>
                   <span className="hx-map-best">
                     {best ? <><MedalIcon m={medal} />{formatTime(best.t)}</> : <span className="hx-dim">{bests ? "No time yet" : "…"}</span>}
                   </span>
@@ -583,7 +584,7 @@ function MapDetail({ map }: { map: MapDef }) {
           {!clipOf(map.id) && <span className="hx-live"><i />Live</span>}
         </div>
         <div className="hx-detail-text">
-          <p className="hx-kicker">{String(idx + 1).padStart(2, "0")} · {b.name} · <span className={`hx-diff hx-diff-${map.difficulty.toLowerCase()}`}>{map.difficulty}</span></p>
+          <p className="hx-kicker">{String(idx + 1).padStart(2, "0")} · {b.name} · <span className={`hx-diff hx-diff-${ratingOf(map).toLowerCase()}`}>{ratingOf(map)}</span></p>
           <h1 className="hx-detail-name">{map.name}</h1>
           <p className="hx-detail-blurb">{map.blurb}</p>
           <div className="hx-detail-best">
@@ -1033,7 +1034,7 @@ function Intro({ map, stage, best }: { map: MapDef; stage: IntroStage; best: Bes
       <div className="hx-bars" aria-hidden="true"><i /><i /></div>
       {stage === "fly" && (
         <div className="hx-intro-title">
-          <p className="hx-kicker">{idx < 0 ? `${b.name} · your map` : <>{String(idx + 1).padStart(2, "0")} · {b.name} · {map.difficulty}</>}</p>
+          <p className="hx-kicker">{idx < 0 ? `${b.name} · your map` : <>{String(idx + 1).padStart(2, "0")} · {b.name} · {ratingOf(map)}</>}</p>
           <h2>{map.name}</h2>
         </div>
       )}

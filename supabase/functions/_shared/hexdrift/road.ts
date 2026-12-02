@@ -142,6 +142,59 @@ export interface Loop {
 }
 export const LOOP_R = [8, 40] as const;
 
+const LTAU = 6.283185307179586;
+
+/** How far a loop has drifted sideways at `th`: evenly all the way round (a helix, which a car follows straight). */
+const loopSide = (L: Loop, th: number) => L.off * th / LTAU;
+
+/** The angle (radians, toward the right) between the road's way and the loop's way round, in and out. */
+export const loopLean = (L: Loop) => datan2(L.off / LTAU, L.r);
+
+/** The low rails along both edges of a loop (they hold the car in). */
+export const LOOP_RAIL = 1.1;
+
+/**
+ * A point on a loop's surface: `th` radians round it (0 at the way in, 2π at
+ * the way out), `l` metres across it (+ right), `up` off the surface (inward).
+ */
+export function loopPoint(L: Loop, th: number, l: number, up = 0): [number, number, number] {
+  const sn = dsin(th), cs = dcos(th), side = loopSide(L, th) + l, k = L.r - up;
+  return [L.x + k * L.fx * sn + L.rx * side, L.y + L.r - k * cs, L.z + k * L.fz * sn + L.rz * side];
+}
+
+/**
+ * A loop's axes at `th`: [normal (into the loop), along (the way round), across
+ * (right)], 9 numbers. The corkscrew's drift sideways tilts the way round a little.
+ */
+export function loopAxes(L: Loop, th: number): number[] {
+  const sn = dsin(th), cs = dcos(th), k = L.off / LTAU;
+  let ax = L.r * L.fx * cs + L.rx * k, ay = L.r * sn, az = L.r * L.fz * cs + L.rz * k;
+  const al = Math.sqrt(ax * ax + ay * ay + az * az);
+  ax /= al; ay /= al; az /= al;
+  // normal = across × along, turned to face the middle of the loop.
+  let nx = -ay * L.rz, ny = L.rz * ax - L.rx * az, nz = L.rx * ay;
+  const nl = Math.sqrt(nx * nx + ny * ny + nz * nz);
+  nx /= nl; ny /= nl; nz /= nl;
+  if (nx * -L.fx * sn + ny * cs + nz * -L.fz * sn < 0) { nx = -nx; ny = -ny; nz = -nz; }
+  // across = along × normal (right of the way round, on the surface).
+  const bx = ay * nz - az * ny, by = az * nx - ax * nz, bz = ax * ny - ay * nx;
+  return [nx, ny, nz, ax, ay, az, bx, by, bz];
+}
+
+/**
+ * Where a point is against a loop: [th round it, l across, d off the surface
+ * (+ inside, - outside)]. Of the turns that fit, the one nearest `near` (radians).
+ */
+export function loopProbe(L: Loop, x: number, y: number, z: number, near: number): [number, number, number] {
+  const ex = x - L.x, ez = z - L.z;
+  const a = ex * L.fx + ez * L.fz, b = L.r - (y - L.y);
+  let th = datan2(a, b);
+  while (th < near - LTAU / 2) th += LTAU;
+  while (th > near + LTAU / 2) th -= LTAU;
+  const rho = Math.sqrt(a * a + b * b);
+  return [th, ex * L.rx + ez * L.rz - loopSide(L, th), L.r - rho];
+}
+
 /**
  * A wall ride: beside the road (on side `w`, -1 left, 1 right) a wall curves
  * up from its edge, round an arc of radius `R`: steeper the higher it goes,
@@ -774,12 +827,38 @@ export function roadSolids(road: Road, car: { x: number; y: number; z: number; v
     const hw = sg.hw0 + (sg.hw1 - sg.hw0) * q.t;
     const bk = sg.bk0 + (sg.bk1 - sg.bk0) * q.t;
     const hc = sg.ay + (sg.by - sg.ay) * q.t;
-    // The underside of a road passing over the car.
-    if (q.lat > -hw && q.lat < hw && !(sg.flags & FLUSH)) {
-      const top = hc + bk * q.lat;
-      if (car.y + ch > top - THICK && car.y < top - 0.8) {
-        car.y = top - THICK - ch;
-        if (car.vy > 0) car.vy = 0;
+    // The road's body is solid: its sides, its end where it stops at a gap,
+    // and its underside. Pushed back out the way the car came in.
+    const reach = cr * 0.6;
+    if (!(sg.flags & (FLUSH | GAP | LOOPJ)) && q.along >= 0 && q.along <= sg.len && q.lat > -hw - reach && q.lat < hw + reach) {
+      const top = hc + bk * (q.lat < -hw ? -hw : q.lat > hw ? hw : q.lat);
+      if (car.y + ch > top - THICK && car.y < top - 0.9) {
+        const ex = px - sg.ax, ez = pz - sg.az;
+        const plat = -ex * sg.fz + ez * sg.fx, palong = ex * sg.fx + ez * sg.fz;
+        let nx = 0, nz = 0, pen = 0;
+        if (plat >= hw + reach - 1e-6 || plat <= -hw - reach + 1e-6) {
+          // Into its side.
+          const sd = plat > 0 ? 1 : -1;
+          nx = -sg.fz * sd; nz = sg.fx * sd; pen = sd * (hw + reach) - q.lat;
+          pen = pen < 0 ? -pen : pen;
+        } else if (palong < 0 && sg.capA) {
+          // Into its end, coming up short of a jump's landing.
+          nx = -sg.fx; nz = -sg.fz; pen = q.along + 0.01;
+        } else if (palong > sg.len && sg.capB) {
+          nx = sg.fx; nz = sg.fz; pen = sg.len - q.along + 0.01;
+        } else {
+          // From underneath.
+          car.y = top - THICK - ch;
+          if (car.vy > 0) car.vy = 0;
+        }
+        if (pen > 0) {
+          car.x += nx * pen; car.z += nz * pen;
+          const vin = car.vx * nx + car.vz * nz;
+          if (vin < 0) {
+            car.vx -= nx * vin * 1.2; car.vz -= nz * vin * 1.2;
+            if (-vin > hard) hard = -vin;
+          }
+        }
       }
     }
     if (!(sg.flags & (WL | WR))) continue;

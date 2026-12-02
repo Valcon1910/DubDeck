@@ -20,7 +20,7 @@ mkdirSync(out, { recursive: true });
 
 const W = 640, H = 400, FPS = 30, SECONDS = 8;
 // Maps the default autopilot can't finish cleanly drive with the tuning their medals came from.
-const TUNE = { interstellar: { look: 6, corner: 15, gain: 1.8 } };
+const TUNE = { "sky-kingdom": { look: 3, corner: 15, gain: 3.6 }, interstellar: { look: 1, corner: 11, gain: 2.4 } };
 
 const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
 const page = await browser.newPage({ viewport: { width: W, height: H } });
