@@ -227,6 +227,34 @@ def canopy(name, h, seed, mats):
     obj(name)
 
 
+def giant(name, h, seed):
+    """A canopy giant: a thick trunk on buttresses, long limbs reaching out
+    ~17 m each way and a broad, flat roof of leaves over the road. Rows of
+    these close the sky; the sun only gets through where they're left out."""
+    rnd = random.Random(seed)
+    th = h * 0.62
+    pts = trunk(th, 1.6, 1.0, (0.01, 0.01), rnd, "bark2", 10)
+    for k in range(6 if not far() else 3):
+        a = 2 * math.pi * k / (6 if not far() else 3) + rnd.random() * 0.4
+        fin(a, 1.1, 3.4 + rnd.random() * 1.4, 4.2 + rnd.random() * 2.0, 0.35, "bark2")
+    top = pts[-1]
+    n = 7
+    crown((top[0], th + 6, top[2]), 8, ["leaf4", "leaf2", "leaf"], 4 if not far() else 2, rnd, 0.4)
+    for k in range(n):
+        a = 2 * math.pi * k / n + rnd.random() * 0.5
+        mid = (top[0] + math.cos(a) * 8, th + 3 + rnd.random(), top[2] + math.sin(a) * 8)
+        end = (top[0] + math.cos(a) * 16, th + 4 + rnd.random() * 1.5, top[2] + math.sin(a) * 16)
+        branch((top[0], th - 2, top[2]), mid, 0.6, "bark2")
+        branch(mid, end, 0.32, "bark2")
+        crown((end[0], end[1] + 1.4, end[2]), 6 + rnd.random() * 1.5, ["leaf2", "leaf4", "leaf", "leaf3"], 2 if not far() else 0, rnd, 0.42, 1.2)
+        ball("leaf4" if k % 2 else "leaf", (mid[0], mid[1] + 2.2, mid[2]), 6, 1, 0.42)
+        if not far():
+            for j in range(2):
+                f = 0.5 + 0.45 * j
+                liana((top[0] + (end[0] - top[0]) * f, end[1] - 0.6, top[2] + (end[2] - top[2]) * f), 5 + rnd.random() * 6, rnd)
+    obj(name)
+
+
 def acai(name, seed):
     """A clump of slim açaí palms, their fronds hanging like feathers."""
     rnd = random.Random(seed)
@@ -813,6 +841,8 @@ def build():
     canopy("canopy_a", 18, 4, ["leaf2", "leaf", "leaf4"])
     canopy("canopy_b", 14, 5, ["leaf4", "leafy", "leaf2"])
     canopy("canopy_c", 16, 6, ["leaf3", "leaf", "leaf2"])
+    giant("giant_a", 30, 31)
+    giant("giant_b", 27, 32)
     acai("acai", 7)
     treefern("treefern", 5.5, 8)
     banana("banana", 9)
