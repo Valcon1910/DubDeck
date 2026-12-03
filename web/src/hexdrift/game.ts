@@ -888,7 +888,7 @@ export class Game {
     const near = rd ? roadNear(rd, x, z, 0.5) : null;
     const tun = near && near.seg.flags & TUN && y < near.seg.ay + 4 ? 1 : 0;
     this.tunK += (tun - this.tunK) * Math.min(1, dt * (tun ? 5 : 2.5));
-    this.car.setLights(Math.max(this.night, this.tunK), this.facing(this.car));
+    this.car.setLights(Math.max(this.night, this.tunK), this.facing(this.car), true);
     this.post.dim = this.tunK * (1 - this.night) * 0.32;
     for (const r of this.remotes.values()) r.model.setLights(this.night, this.facing(r.model));
 
