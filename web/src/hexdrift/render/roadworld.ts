@@ -7,7 +7,8 @@ import * as THREE from "three";
 import { groundAt, type Track } from "../sim/track.ts";
 import { terrainAt } from "../sim/terrain.ts";
 import { buildLoops, buildParts, buildPipes } from "./parts.ts";
-import { BOOST, FLUSH, GAP, LOOPJ, landAt, MAT, roadDist, TUN, WALL_H, WALL_T, WL, WR, THICK, type Road, type Sample } from "../sim/road.ts";
+import { BOOST, BRIDGE, FLUSH, GAP, LOOPJ, landAt, MAT, roadDist, STILT, TUN, WALL_H, WALL_T, WL, WR, THICK, type Road, type Sample } from "../sim/road.ts";
+import { canopyFx } from "./jungle.ts";
 import type { Biome, BiomeId } from "../maps.ts";
 import { buildProps } from "./props.ts";
 import { buildKit } from "./kit.ts";
@@ -78,6 +79,14 @@ export const LOOKS: Partial<Record<BiomeId, Look>> = {
     skyTop: "#3d82d6", skyHorizon: "#f2e2c4", skyLow: "#f2dcb4", sunDisc: "#ffffff", clouds: 0.2, stars: 0,
     barrier: "armco", asphalt: "#5a5660", line: "#fff3d6", centre: "#fff3d6", curbA: "#ff7a1a", curbB: "#fff3d6",
     dirt: "#a9845c", sand: "#d8b07a", metal: "#8f95a8",
+  },
+  jungle: {
+    ground: ["#4f6b32", "#8a7a52", "#5f5a4a", "#ffffff", "#5a4630", "#3d5a4a", "#6a5a40"], rock: "#5f5a4a",
+    wet: 0.35, night: false,
+    sun: [0.3, 0.85, 0.4], sunColor: "#fff0c4", sunI: 2.2, hemiSky: "#b8dcb0", hemiGround: "#2f3a1c", hemiI: 1.05,
+    skyTop: "#5f9fb8", skyHorizon: "#b9d4b0", skyLow: "#cfe0c4", sunDisc: "#fff6d8", clouds: 0.5, stars: 0,
+    barrier: "armco", asphalt: "#4a4a44", line: "#efe6c8", centre: "#efe6c8", curbA: "#c8452e", curbB: "#efe6c8",
+    dirt: "#6b5236", sand: "#9a8a5a", metal: "#8f95a8",
   },
   sky: {
     ground: ["#7ccf62", "#e8d9a8", "#8c7a68", "#ffffff", "#9a7a5a", "#bfe6ff", "#d8d4e8"], rock: "#8c7a68",
@@ -186,6 +195,8 @@ export function buildRoadWorld(track: Track, biome: Biome, id: BiomeId, lookIn?:
     group.add(new THREE.Mesh(gg, gm));
   }
   jobs.push(() => pillars(group, track, geos, mats));
+  const sunDir = new THREE.Vector3(...look.sun).normalize();
+  const canopy = canopyFx(group, road, road.haze, sunDir, look.night, geos, mats, time);
 
   let props: ReturnType<typeof buildProps> | null = null;
   let kit: ReturnType<typeof buildKit> | null = null;
@@ -205,8 +216,9 @@ export function buildRoadWorld(track: Track, biome: Biome, id: BiomeId, lookIn?:
     update(dt, cheer = 0, cam) {
       for (const u of updates) u(dt);
       props?.update(dt, cheer);
-      if (cam) { kit?.update(dt, cam); ground?.(cam); }
+      if (cam) { kit?.update(dt, cam); ground?.(cam); canopy?.update(dt, cam); }
     },
+    glare: () => canopy?.glare() ?? 0,
     more() {
       // The land comes first (the rest stands on it): wait for the worker.
       if (landWait) return true;
@@ -538,7 +550,7 @@ function water(group: THREE.Group, road: Road, L: Look, geos: THREE.BufferGeomet
 
 // ── The road ────────────────────────────────────────────────────────────────
 
-const SURF_CODE: Record<string, number> = { asphalt: 0, dirt: 1, sand: 2, metal: 3, ice: 4 };
+const SURF_CODE: Record<string, number> = { asphalt: 0, dirt: 1, sand: 2, metal: 3, ice: 4, moss: 5, wood: 6 };
 
 function roadSurface(group: THREE.Group, road: Road, L: Look, geos: THREE.BufferGeometry[], mats: THREE.Material[], time: { value: number }) {
   const pos: number[] = [], ra: number[] = [], mk: number[] = [];
@@ -563,7 +575,8 @@ function roadSurface(group: THREE.Group, road: Road, L: Look, geos: THREE.Buffer
     pts.forEach((p) => { if (p.flags & GAP && !(p.flags & LOOPJ)) gapAt.push(p.s); });
     for (let i = 0; i < pts.length - 1; i++) {
       const a = pts[i], b = pts[i + 1];
-      if (a.flags & GAP) continue;
+      // (Rope bridges are drawn plank by plank, swaying: see kit.ts.)
+      if (a.flags & (GAP | BRIDGE)) continue;
       let gate = 99, gt = 0;
       if (si === 0) for (const g of gates) { const d = (a.s + b.s) / 2 - g.s; if (Math.abs(d) < Math.abs(gate)) { gate = d; gt = g.t; } }
       const nearGap = gapAt.some((gs) => gs - b.s >= -0.1 && gs - a.s < 20);
@@ -655,9 +668,22 @@ function roadSurface(group: THREE.Group, road: Road, L: Look, geos: THREE.Buffer
           col *= 1.0 - 0.45 * smoothstep(0.46, 0.49, max(cell.x, cell.y));
           hxGlow = band(al, hw - 0.7, hw - 0.35, aa) + band(al, -0.12, 0.12, aa) * step(mod(sv - uTime * 30.0, 10.0), 5.0) * 0.8;
           col = mix(col, uLine, hxGlow);
-        } else {
+        } else if (surf < 4.5) {
           col = vec3(0.72, 0.86, 0.95) * (0.8 + 0.3 * n1) * (0.9 + 0.2 * n2);
           col = mix(col, vec3(1.0), smoothstep(0.9, 0.97, n3) * 0.6);
+        } else if (surf < 5.5) {
+          // Moss: a slick green carpet over the dirt, with bare patches and damp sheen.
+          float bare = smoothstep(0.62, 0.78, n2 + n1 * 0.25);
+          col = mix(vec3(0.23, 0.38, 0.1) * (0.75 + 0.4 * n1) * (0.85 + 0.3 * n3), uDirt * (0.7 + 0.3 * n1), bare * 0.7);
+          col = mix(col, vec3(0.42, 0.58, 0.16), smoothstep(0.8, 0.95, n3) * 0.5);
+          hxPaint = 0.0;
+        } else {
+          // Planks across the road, each its own shade, with dark seams and nail heads.
+          float pk = floor(sv / 0.42);
+          float sh = fract(sin(pk * 12.9898) * 43758.5453);
+          col = vec3(0.47, 0.33, 0.2) * (0.78 + 0.3 * sh) * (0.85 + 0.25 * n1);
+          col *= 1.0 - 0.6 * (1.0 - smoothstep(0.0, 0.06, fract(sv / 0.42))) ;
+          col *= 1.0 - 0.15 * exp(-pow((al - 1.7) / 0.5, 2.0));
         }
         // Start and finish: a chequered band; checkpoints: a coloured line.
         float gd = vMark.z;
@@ -712,12 +738,15 @@ function edges(b: Builder, track: Track, L: Look) {
   const verge = new THREE.Color(L.ground[road.land.verge ?? 4] ?? L.ground[0]);
   const concrete = new THREE.Color("#a7a4a0").multiplyScalar(L.night ? 0.45 : 1);
   const under = concrete.clone().multiplyScalar(0.6);
+  const plank = new THREE.Color("#5a4028").multiplyScalar(L.night ? 0.45 : 1), plankUnder = plank.clone().multiplyScalar(0.55);
   for (const st of road.strands) {
     const pts = st.pts;
     for (let i = 0; i < pts.length - 1; i++) {
       const a = pts[i], c = pts[i + 1];
-      if (a.flags & GAP) continue;
+      if (a.flags & (GAP | BRIDGE)) continue;
       const flush = (a.flags & FLUSH) !== 0;
+      // A plank causeway: its beams are wood, not concrete.
+      const slab = a.surf === "wood" ? plank : concrete, belly = a.surf === "wood" ? plankUnder : under;
       for (const sd of [-1, 1]) {
         const walled = (a.flags & (sd < 0 ? WL : WR)) !== 0;
         // A shoulder strip that slopes down into the ground.
@@ -729,16 +758,16 @@ function edges(b: Builder, track: Track, L: Look) {
         if (flush) continue;
         // The slab's side, down into the ground.
         const da = [ea[0], ea[1] - THICK - 1.5, ea[2]], dc = [ec[0], ec[1] - THICK - 1.5, ec[2]];
-        if (sd > 0) b.quad(ea, da, dc, ec, concrete); else b.quad(ea, ec, dc, da, concrete);
+        if (sd > 0) b.quad(ea, da, dc, ec, slab); else b.quad(ea, ec, dc, da, slab);
       }
       if (flush) continue;
       // The underside (seen on bridges and jumps).
       const la = side(a, -a.hw, -THICK), ra = side(a, a.hw, -THICK), lc = side(c, -c.hw, -THICK), rc = side(c, c.hw, -THICK);
-      b.quad(la, lc, rc, ra, under);
+      b.quad(la, lc, rc, ra, belly);
       // The end faces where the road stops (gaps, start, end).
       const end = (p: Sample, dir: number) => {
         const l = side(p, -p.hw), r = side(p, p.hw), lb = side(p, -p.hw, -THICK), rb = side(p, p.hw, -THICK);
-        if (dir > 0) b.quad(l, r, rb, lb, concrete); else b.quad(l, lb, rb, r, concrete);
+        if (dir > 0) b.quad(l, r, rb, lb, slab); else b.quad(l, lb, rb, r, slab);
       };
       if (i === 0 || (pts[i - 1].flags & GAP)) end(a, -1);
       if (i === pts.length - 2 || (c.flags & GAP)) end(c, 1);
@@ -754,7 +783,8 @@ function pillars(group: THREE.Group, track: Track, geos: THREE.BufferGeometry[],
   for (const st of road.strands) {
     let last = -99;
     for (const p of st.pts) {
-      if (p.flags & (GAP | FLUSH) || p.s - last < 22) continue;
+      // (Stilts and bridges have their own supports, from the kit.)
+      if (p.flags & (GAP | FLUSH | STILT | BRIDGE) || p.s - last < 22) continue;
       const g = terrainAt(track, p.x, p.z).h;
       if (g <= NONE || p.y - THICK - g < 2.5) continue;
       last = p.s;

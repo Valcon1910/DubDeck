@@ -23,8 +23,9 @@ export const bkey = (i: number, j: number) => (i + 8192) * 16384 + (j + 8192);
 const NONE = -1e9;
 const DEG = 3.141592653589793 / 180;
 
-export type Surf = "asphalt" | "dirt" | "ice" | "metal" | "sand";
-const GRIP: Record<Surf, number> = { asphalt: 1, dirt: 0.72, ice: 0.2, metal: 1, sand: 0.6 };
+export type Surf = "asphalt" | "dirt" | "ice" | "metal" | "sand" | "moss" | "wood";
+/** Moss is a little less slippery than ice; wooden planks hold almost like dirt. */
+const GRIP: Record<Surf, number> = { asphalt: 1, dirt: 0.72, ice: 0.2, metal: 1, sand: 0.6, moss: 0.3, wood: 0.8 };
 
 /** What the ground beside the road is made of (decides how fast you go on it). */
 export const MAT = { grass: 0, sand: 1, rock: 2, snow: 3, dirt: 4, water: 5, pave: 6 } as const;
@@ -83,6 +84,12 @@ export interface AltDef {
   flush?: boolean;
   /** Scenery keeps clear as if the road were at least this wide each side (narrow tracks: room for the chase camera). */
   room?: number;
+  /** Swaying rope bridges (no walls, wooden planks): [fraction where one starts, where it ends, sway in degrees]. */
+  bridges?: [number, number, number][];
+  /** A boost pad across the road at this fraction along it. */
+  boost?: number;
+  /** Raised on stilts where it runs high above the land (the ground stays below it, not built up to it). */
+  stilts?: boolean;
 }
 
 export interface RoadDef {
@@ -107,6 +114,8 @@ export interface RoadDef {
    * after every checkpoint). Needs at least two checkpoints and no F.
    */
   circuit?: boolean;
+  /** Looks only: thick mist or blinding sun shafts round metres s of the main road. */
+  haze?: [number, "mist" | "beam"][];
 }
 
 /** Roadside strips: what lines a stretch of road (kit.ts knows what each holds). */
@@ -129,6 +138,10 @@ export interface Dress {
 
 /** Flags of the segment that starts at a sample. */
 export const WL = 1, WR = 2, TUN = 4, FLUSH = 8, GAP = 16, BOOST = 32;
+/** A swaying rope bridge (over a gorge, or between trees on stilts). */
+export const BRIDGE = 128;
+/** Raised on stilts: the land stays where it is below. */
+export const STILT = 256;
 /** The jump sideways from a loop's way in to its way out (no road, no ravine). */
 export const LOOPJ = 64;
 
@@ -278,6 +291,8 @@ export interface Sample {
   flags: number;
   surf: Surf;
   boost?: [number, number];
+  /** On a rope bridge: [sway (radians), share of the way across, phase]. */
+  sway?: [number, number, number];
 }
 
 export interface Seg {
@@ -292,6 +307,22 @@ export interface Seg {
   capA: boolean; capB: boolean;
   /** Boost pad across [b0, b1] (lateral), when flags has BOOST. */
   b0: number; b1: number;
+  /** A rope bridge's sway (radians, 0: none), the share of the way across at each end, and its phase. */
+  sw: number; su0: number; su1: number; sp: number;
+}
+
+/** A giant root across the road: the sample where its hump starts, and how high it rises. */
+export interface Root { i: number; h: number }
+/** A rope bridge: its strand and the samples where it starts and ends. */
+export interface Bridge { strand: number; i0: number; i1: number }
+
+/** Rope bridges swing with this period (s), hanging from this far above the deck (m): the roll moves the deck sideways too. */
+export const SWAY_T = 3.4, SWAY_PIV = 8;
+/** A root's hump, over four road steps (10 m). */
+export const HUMP = [0, 0.5, 1, 0.5, 0];
+/** How far a bridge deck rolls (radians, + lifts the right edge) at share u of the way across, at time t (s). */
+export function swayRoll(amp: number, u: number, ph: number, t: number): number {
+  return amp * dsin(3.141592653589793 * u) * dsin((6.283185307179586 * t) / SWAY_T + ph - 1.6 * u);
 }
 
 export interface Gate { x: number; y: number; z: number; yaw: number; fx: number; fz: number; hw: number; cp: number }
@@ -316,6 +347,11 @@ export interface Road {
   pipes: Pipe[];
   /** Circuits: the length of a lap (0 on roads from a start to a finish). */
   lapLen: number;
+  roots: Root[];
+  bridges: Bridge[];
+  /** The race clock (s), for the bridges' sway: the race sets it every step. */
+  t: number;
+  haze?: [number, "mist" | "beam"][];
 }
 
 // ── The land ────────────────────────────────────────────────────────────────
@@ -415,6 +451,8 @@ export function buildRoad(def: RoadDef): Road {
   const marks: Record<string, number> = {};
   const loops: Loop[] = [];
   const pipes: Pipe[] = [];
+  const roots: Root[] = [];
+  const bridges: Bridge[] = [];
   let [x, z, y, hd] = def.start;
   let yaw = hd * DEG;
   let s = 0, hw = 9, walls = 0, flags = 0, surf: Surf = "asphalt", cp = 0;
@@ -501,6 +539,33 @@ export function buildRoad(def: RoadDef): Road {
     else if (c === "T") flags = rest === "+" ? flags | TUN : flags & ~TUN;
     else if (c === "X") flags = rest === "+" ? flags | FLUSH : flags & ~FLUSH;
     else if (c === "M") surf = rest as Surf;
+    else if (c === "K") {
+      // A giant root across the road: a sudden hump (a ramp, taken fast).
+      const h = num(rest);
+      roots.push({ i: main.length - 1, h });
+      const y0 = y;
+      for (let j = 1; j < HUMP.length; j++) {
+        x += dsin(yaw) * SEG; z += dcos(yaw) * SEG; s += SEG;
+        y = y0 + h * HUMP[j];
+        push();
+      }
+      y = y0;
+    } else if (c === "Y") {
+      // A rope bridge over a gorge: planks, no walls, swaying side to side.
+      const [len, deg] = rest.split("/").map(num);
+      const i0 = main.length - 1, keepS: Surf = surf, keepW = walls;
+      surf = "wood"; walls = 0;
+      piece(len, 0);
+      surf = keepS; walls = keepW;
+      const i1 = main.length - 1, ph = bridges.length * 2.3;
+      for (let k = i0; k <= i1; k++) {
+        const p = main[k];
+        p.sway = [deg * DEG, (k - i0) / (i1 - i0), ph];
+        if (k < i1) { p.flags = (p.flags & ~(WL | WR)) | BRIDGE; p.surf = "wood"; }
+      }
+      main[i1].surf = keepS; main[i1].flags |= keepW;
+      bridges.push({ strand: 0, i0, i1 });
+    }
     else if (c === "O") {
       const [r, o] = rest.split("/").map(num);
       if (r < LOOP_R[0] || r > LOOP_R[1]) throw new Error(`Bad loop ${tok}`);
@@ -623,7 +688,17 @@ export function buildRoad(def: RoadDef): Road {
   }
 
   const strands: Strand[] = [{ pts: main, alt: false }];
-  for (const a of def.alts ?? []) strands.push({ pts: altStrand(a, main, marks), alt: true, room: a.room });
+  for (const a of def.alts ?? []) {
+    const pts = altStrand(a, main, marks, L);
+    // Its bridges.
+    let k0 = -1;
+    pts.forEach((p, k) => {
+      const on = (p.flags & BRIDGE) !== 0;
+      if (on && k0 < 0) k0 = k;
+      if (!on && k0 >= 0) { bridges.push({ strand: strands.length, i0: k0, i1: k }); k0 = -1; }
+    });
+    strands.push({ pts, alt: true, room: a.room });
+  }
 
   // Segments and their indexes.
   const segs: Seg[] = [];
@@ -653,6 +728,7 @@ export function buildRoad(def: RoadDef): Road {
         capA: (i === 0 && !(def.circuit && si === 0)) || (i > 0 && (pts[i - 1].flags & GAP) !== 0),
         capB: (i === pts.length - 2 && !(def.circuit && si === 0)) || (b.flags & GAP) !== 0,
         b0: a.boost ? a.boost[0] : 0, b1: a.boost ? a.boost[1] : 0,
+        sw: a.sway && a.flags & BRIDGE ? a.sway[0] : 0, su0: a.sway ? a.sway[1] : 0, su1: b.sway ? b.sway[1] : 1, sp: a.sway ? a.sway[2] : 0,
       };
       segs.push(sg);
       const big = a.hw > b.hw ? a.hw : b.hw;
@@ -670,11 +746,12 @@ export function buildRoad(def: RoadDef): Road {
   return {
     strands, segs, grid, tgrid, gates, finish, land: L, grav: def.grav ?? 1, dress: def.dress,
     runout: main[main.length - 1].s - main[fi].s, x0, x1, z0, z1, minY, loops, pipes, lapLen: def.circuit ? main[main.length - 1].s : 0,
+    roots, bridges, t: 0, haze: def.haze,
   };
 }
 
 /** A shortcut: a smooth road from one marker of the main road to another. */
-function altStrand(a: AltDef, main: Sample[], marks: Record<string, number>): Sample[] {
+function altStrand(a: AltDef, main: Sample[], marks: Record<string, number>, L: LandDef): Sample[] {
   const ia = marks[a.from], ib = marks[a.to];
   if (ia === undefined || ib === undefined) throw new Error(`Unknown marker in shortcut ${a.from} → ${a.to}`);
   const A = main[ia], B = main[ib];
@@ -733,7 +810,17 @@ function altStrand(a: AltDef, main: Sample[], marks: Record<string, number>): Sa
       // Over the gap the (undriven) road keeps the lip's height, so the ramp's last stretch climbs right to the edge.
       if (sv > gs && sv < ge) { fl |= GAP; py += jr; }
     }
-    out.push({ x: px, y: py, z: pz, dx: 0, dz: 0, yaw: 0, s: sv, hw: w, bank, flags: fl, surf: a.surf ?? "asphalt" });
+    const p: Sample = { x: px, y: py, z: pz, dx: 0, dz: 0, yaw: 0, s: sv, hw: w, bank, flags: fl, surf: a.surf ?? "asphalt" };
+    if (a.stilts && !(fl & GAP) && py - landAt(L, px, pz).h > 5) p.flags |= STILT;
+    (a.bridges ?? []).forEach(([b0, b1, deg], bi) => {
+      const s0 = b0 * total, s1 = b1 * total;
+      if (sv >= s0 && sv <= s1) {
+        p.sway = [deg * DEG, (sv - s0) / (s1 - s0), 1.1 + bi * 2.3];
+        if (sv < s1 && !(fl & GAP)) { p.flags |= BRIDGE; p.surf = "wood"; }
+      }
+    });
+    if (a.boost !== undefined && sv >= a.boost * total && sv < a.boost * total + 18) { p.flags |= BOOST; p.boost = [-w + 1, w - 1]; }
+    out.push(p);
   }
   for (let i = 0; i < out.length; i++) {
     const p = out[i], q = out[i < out.length - 1 ? i + 1 : i], o = out[i > 0 ? i - 1 : i];
@@ -765,13 +852,23 @@ function near(sg: Seg, px: number, pz: number) {
   return NQ;
 }
 
-/** Is (px, pz) on this segment's road, and how high is it there? NaN when not. */
-function heightOn(sg: Seg, q: { along: number; lat: number; t: number; d: number }) {
+/** How far a segment of rope bridge has rolled at share t along it (0 off bridges). */
+export const segRoll = (sg: Seg, t: number, time: number) => (sg.sw ? swayRoll(sg.sw, sg.su0 + (sg.su1 - sg.su0) * t, sg.sp, time) : 0);
+
+/** Is (px, pz) on this segment's road, and how high is it there? NaN when not. On a
+ * rope bridge the deck rolls by `roll`, swinging sideways as it does. */
+function heightOn(sg: Seg, q: { along: number; lat: number; t: number; d: number }, roll = 0) {
   if ((sg.capA && q.along < 0) || (sg.capB && q.along > sg.len)) return NaN;
   const hw = sg.hw0 + (sg.hw1 - sg.hw0) * q.t;
-  if (q.d > hw) return NaN;
-  const bk = sg.bk0 + (sg.bk1 - sg.bk0) * q.t;
-  const lat = q.lat < -hw ? -hw : q.lat > hw ? hw : q.lat;
+  let bk = sg.bk0 + (sg.bk1 - sg.bk0) * q.t;
+  let l = q.lat;
+  if (roll !== 0) {
+    l -= SWAY_PIV * roll;
+    const ov = q.along < 0 ? -q.along : q.along > sg.len ? q.along - sg.len : 0;
+    if (ov * ov + l * l > hw * hw) return NaN;
+    bk += roll;
+  } else if (q.d > hw) return NaN;
+  const lat = l < -hw ? -hw : l > hw ? hw : l;
   return sg.ay + (sg.by - sg.ay) * q.t + bk * lat;
 }
 
@@ -781,20 +878,21 @@ const LEVEL_GAP = 2.5;
 export function roadGround(road: Road, px: number, py: number, pz: number, reach: number): RoadHit | null {
   const list = road.grid.get(bkey(Math.floor(px / RB), Math.floor(pz / RB)));
   if (!list) return null;
-  let best: Seg | null = null, bh = 0, bd = 0, blat = 0, bt = 0;
+  let best: Seg | null = null, bh = 0, bd = 0, blat = 0, bt = 0, broll = 0;
   for (const sg of list) {
     const q = near(sg, px, pz);
-    const h = heightOn(sg, q);
+    const roll = sg.sw ? segRoll(sg, q.t, road.t) : 0;
+    const h = heightOn(sg, q, roll);
     if (h !== h || h > py + reach) continue;
     // A road clearly above another (an overpass) wins; otherwise the segment
     // the car is on (nearest) does. Each segment also reaches a little past
     // its ends, so on a slope the next or last one is always close in height:
     // letting the higher win made the car hop up hills and hang over drops.
-    if (!best || h > bh + LEVEL_GAP || (h > bh - LEVEL_GAP && q.d < bd)) { best = sg; bh = h; bd = q.d; blat = q.lat; bt = q.t; }
+    if (!best || h > bh + LEVEL_GAP || (h > bh - LEVEL_GAP && q.d < bd)) { best = sg; bh = h; bd = q.d; blat = q.lat; bt = q.t; broll = roll; }
   }
   if (!best) return null;
   const k = (best.by - best.ay) / best.len;
-  const bk = best.bk0 + (best.bk1 - best.bk0) * bt;
+  const bk = best.bk0 + (best.bk1 - best.bk0) * bt + broll;
   // Slope along plus lean across; the right is (-fz, fx).
   const gx = k * best.fx - bk * best.fz, gz = k * best.fz + bk * best.fx;
   const n = 1 / Math.sqrt(gx * gx + 1 + gz * gz);
@@ -808,7 +906,8 @@ function onOther(road: Road, strand: number, x: number, y: number, z: number) {
   if (!list) return false;
   for (const sg of list) {
     if (sg.strand === strand) continue;
-    const h = heightOn(sg, near(sg, x, z));
+    const q = near(sg, x, z);
+    const h = heightOn(sg, q, sg.sw ? segRoll(sg, q.t, road.t) : 0);
     if (h === h && h - y < 2 && y - h < 3) return true;
   }
   return false;
@@ -833,7 +932,7 @@ export function roadSolids(road: Road, car: { x: number; y: number; z: number; v
     // The road's body is solid: its sides, its end where it stops at a gap,
     // and its underside. Pushed back out the way the car came in.
     const reach = cr * 0.6;
-    if (!(sg.flags & (FLUSH | GAP | LOOPJ)) && q.along >= 0 && q.along <= sg.len && q.lat > -hw - reach && q.lat < hw + reach) {
+    if (!(sg.flags & (FLUSH | GAP | LOOPJ | BRIDGE)) && q.along >= 0 && q.along <= sg.len && q.lat > -hw - reach && q.lat < hw + reach) {
       const top = hc + bk * (q.lat < -hw ? -hw : q.lat > hw ? hw : q.lat);
       if (car.y + ch > top - THICK && car.y < top - 0.9) {
         const ex = px - sg.ax, ez = pz - sg.az;
@@ -904,14 +1003,19 @@ export function roadTerrain(road: Road, x: number, z: number): RoadGround {
   const L = road.land;
   const n = landAt(L, x, z);
   const list = road.tgrid.get(bkey(Math.floor(x / TB), Math.floor(z / TB)));
-  let w = 0, tgt = 0, cut = 0, cutH = 0, isle = NONE, flushNear = false;
+  let w = 0, tgt = 0, cut = 0, cutH = 0, isle = NONE, flushNear = false, cap = Infinity;
   if (list) {
     for (const sg of list) {
       const q = near(sg, x, z);
       const hw = sg.hw0 + (sg.hw1 - sg.hw0) * q.t;
       const hc = sg.ay + (sg.by - sg.ay) * q.t;
       if (sg.flags & LOOPJ) continue;
-      if (sg.flags & GAP) {
+      if (sg.flags & STILT) {
+        // On stilts: the land stays put, just kept clear below the deck.
+        if (q.d < hw + 3 && hc - 3 < cap) cap = hc - 3;
+        continue;
+      }
+      if (sg.flags & (GAP | BRIDGE)) {
         // A ravine under the gap.
         if (q.along < 0 || q.along > sg.len) continue;
         const k = q.d < hw + 4 ? 1 : q.d < hw + 14 ? 1 - (q.d - hw - 4) / 10 : 0;
@@ -951,6 +1055,7 @@ export function roadTerrain(road: Road, x: number, z: number): RoadGround {
     h = n.h + (tgt - n.h) * w;
     if (w > 0.6 && !flushNear && L.verge !== undefined) mat = L.verge;
   }
+  if (h > cap) h = cap;
   let ravine = false;
   // Sky islands: the land under a jump opens to the sky below.
   if (cut > 0.6 && L.kind === "isles") return { h: NONE, ravine: false, rough: ROUGH[mat], mat };

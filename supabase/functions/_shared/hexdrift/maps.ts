@@ -6,7 +6,7 @@ import { buildRoadTrack, buildTrack, startFrom, type Branch, type Spot, type Tra
 import type { RoadDef } from "./road.ts";
 import type { Env } from "./custom.ts";
 
-export type BiomeId = "city" | "canyon" | "glacier" | "sky" | "desert" | "miami" | "storm" | "alpine" | "space" | "baja";
+export type BiomeId = "city" | "canyon" | "glacier" | "sky" | "desert" | "miami" | "storm" | "alpine" | "space" | "baja" | "jungle";
 
 export interface Biome {
   name: string;
@@ -25,6 +25,7 @@ export const BIOMES: Record<BiomeId, Biome> = {
   alpine: { name: "Alpine", sky: "#7fb6ff", fog: "#cfe3f7", ground: "#6f8f5a", road: "#4b4d55", roadAlt: "#47494f", edge: "#ffffff", wall: "#c9ced6", accent: "#ff5a3d", fogNear: 300, fogFar: 1800 },
   space: { name: "Space", sky: "#05030f", fog: "#0a0720", ground: "#1b1830", road: "#2b2d3e", roadAlt: "#282a3a", edge: "#7cf7ff", wall: "#5b3dff", accent: "#ff3df2", fogNear: 600, fogFar: 2600 },
   baja: { name: "Baja", sky: "#9cc8f0", fog: "#efd9b4", ground: "#d9b27a", road: "#9a7552", roadAlt: "#93704e", edge: "#fff3d6", wall: "#b9874f", accent: "#ff7a1a", fogNear: 260, fogFar: 1600 },
+  jungle: { name: "Jungle", sky: "#9fc9a8", fog: "#b9d4b0", ground: "#4f6b32", road: "#6b5236", roadAlt: "#654d33", edge: "#e8dcb8", wall: "#5a4232", accent: "#ff8a1f", fogNear: 60, fogFar: 900 },
   desert: { name: "Desert", sky: "#ffd9a0", fog: "#ffe2b4", ground: "#e8c27a", road: "#6b5b4b", roadAlt: "#625344", edge: "#fff3d6", wall: "#c98a3d", accent: "#ff6b3d", fogNear: 180, fogFar: 720 },
 };
 
@@ -146,6 +147,25 @@ export const ALL_MAPS: MapDef[] = [
         set: [["stand", 25, -1, 3], ["stand", 25, 1, 3], ["spire", 150, -1, 10], ["ring", 900, 1, 160], ["ring", 2300, -1, 200], ["spire", 3150, 1, 10]] },
     },
     medals: { vortex: 5831, gold: 6374, silver: 7336, bronze: 9021 }, since: 9,
+  },
+  {
+    id: "jungle-vertigo", name: "Jungle Vertigo", biome: "jungle", difficulty: "Expert",
+    blurb: "A dirt track carved through the rainforest. Giant roots that throw you into the air, moss that steals your grip mid-corner, rope bridges swinging over the gorges and mist that hides the apex. Up in the canopy, a tree colony's plank walkways cut the corner, if you can stay on them.",
+    road: {
+      land: { kind: "plain", seed: 47, base: 10, amp: 40, scale: 340, fall: 30, shoulder: 0.2, mat: 1 },
+      start: [0, 0, 20, 0], bank: 5,
+      route: "H5 Mdirt X+ S50 B S140 C L50/60 S40 K1.2 S60 Mmoss R110/26 Mdirt S30 U8 S70 L70/40 S40 Y50/5 S40 @a R40/60 S30 Mmoss L120/24 Mdirt S40 K1.2 S40 R150/22 S30 U6 S50 Mmoss L90/26 @b Mdirt S70 D10 S80 C K1.2 S60 B S100 J4 S20 G30/-3 S60 R60/45 Mmoss L80/30 Mdirt S50 Y70/7 S40 C U8 S60 R120/26 S40 K1.2 S40 K1.2 S60 Mmoss L100/28 Mdirt S50 D8 S90 B S120 Y60/6 S40 C L60/40 R60/40 S60 Mmoss R130/24 Mdirt S60 B S140 F",
+      alts: [
+        // The treetop colony: plank walkways up into the canopy, rope bridges
+        // between the trees (no walls), a boost and a leap back down to the track.
+        { from: "a", to: "b", via: [[0.18, 28, 10], [0.36, 56, 18], [0.52, 52, 18], [0.66, 37, 15], [0.793, 20.8, 9]], hw: 4, surf: "wood", stilts: true, bridges: [[0.3, 0.42, 6], [0.55, 0.68, 7]], boost: 0.74, jump: [0.86, 26, 1.5], room: 6 },
+      ],
+      // Thick mist or blinding sun right at the apex of a turn.
+      haze: [[216, "beam"], [377, "mist"], [527, "beam"], [778, "mist"], [922, "beam"], [1550, "mist"], [1838, "beam"], [2050, "mist"], [2475, "beam"], [2605, "mist"]],
+      dress: { kit: "jungle", zones: [[0, 250, "camp", "camp"], [250, 1200, "forest", "forest"], [1200, 1900, "cliff", "forest"], [1900, 2400, "forest", "park"], [2400, 2900, "forest", "camp"]],
+        set: [["stand", 25, -1, 3], ["stand", 25, 1, 3], ["temple", 2100, 1, 22]] },
+    },
+    medals: { vortex: 4204, gold: 4594, silver: 5287, bronze: 6501 }, since: 9,
   },
   {
     id: "miami-storm", name: "Miami Storm", biome: "storm", difficulty: "Beginner",

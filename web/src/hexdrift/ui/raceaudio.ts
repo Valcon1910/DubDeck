@@ -73,7 +73,7 @@ const VOICES: Record<string, Voice> = {
 interface Amb { kind: "sea" | "rain" | "wind" | "desert" | "sky" | "space" | "city" | "none"; vol: number }
 const AMB: Partial<Record<BiomeId, Amb>> = {
   miami: { kind: "sea", vol: 0.12 }, storm: { kind: "rain", vol: 0.2 }, alpine: { kind: "wind", vol: 0.12 },
-  baja: { kind: "desert", vol: 0.08 }, sky: { kind: "sky", vol: 0.1 }, space: { kind: "space", vol: 0.14 },
+  baja: { kind: "desert", vol: 0.08 }, jungle: { kind: "wind", vol: 0.07 }, sky: { kind: "sky", vol: 0.1 }, space: { kind: "space", vol: 0.14 },
   city: { kind: "city", vol: 0.08 }, canyon: { kind: "desert", vol: 0.07 }, glacier: { kind: "wind", vol: 0.1 }, desert: { kind: "desert", vol: 0.08 },
 };
 
