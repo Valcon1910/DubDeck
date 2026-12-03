@@ -90,6 +90,8 @@ export interface AltDef {
   boost?: number;
   /** Raised on stilts where it runs high above the land (the ground stays below it, not built up to it). */
   stilts?: boolean;
+  /** It starts this far (m) off the road: the way there is a trail across the open ground. */
+  trail?: number;
 }
 
 export interface RoadDef {
@@ -144,6 +146,9 @@ export const BRIDGE = 128;
 export const STILT = 256;
 /** The jump sideways from a loop's way in to its way out (no road, no ravine). */
 export const LOOPJ = 64;
+/** A shortcut's way in across the open ground: no road (it's also GAP), the land
+ * levelled and worn to dirt along it, scenery kept off it. */
+export const TRAIL = 512;
 
 /**
  * A loop: a vertical circle standing on the road at (x, y, z), facing the way
@@ -332,6 +337,8 @@ export interface Strand { pts: Sample[]; alt: boolean; room?: number }
 export interface Road {
   strands: Strand[];
   segs: Seg[];
+  /** Shortcuts' trails across the open ground (not in the grid: they're not road). */
+  trails: Seg[];
   grid: Map<number, Seg[]>;
   tgrid: Map<number, Seg[]>;
   gates: Gate[];
@@ -701,7 +708,7 @@ export function buildRoad(def: RoadDef): Road {
   }
 
   // Segments and their indexes.
-  const segs: Seg[] = [];
+  const segs: Seg[] = [], trails: Seg[] = [];
   const grid = new Map<number, Seg[]>(), tgrid = new Map<number, Seg[]>();
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, minY = Infinity;
   const index = (g: Map<number, Seg[]>, size: number, sg: Seg, r: number) => {
@@ -732,6 +739,7 @@ export function buildRoad(def: RoadDef): Road {
       };
       segs.push(sg);
       const big = a.hw > b.hw ? a.hw : b.hw;
+      if (sg.flags & TRAIL) trails.push(sg);
       if (!(sg.flags & GAP)) index(grid, RB, sg, (st.room !== undefined && st.room > big ? st.room : big) + 2.5);
       index(tgrid, TB, sg, big + L.fall + 18);
       if (a.x < x0) x0 = a.x;
@@ -744,7 +752,7 @@ export function buildRoad(def: RoadDef): Road {
   const fi = main.reduce((bi, p, i) => ((p.x - finish!.x) * (p.x - finish!.x) + (p.z - finish!.z) * (p.z - finish!.z) < (main[bi].x - finish!.x) * (main[bi].x - finish!.x) + (main[bi].z - finish!.z) * (main[bi].z - finish!.z) ? i : bi), 0);
   if (L.sea !== undefined && L.sea < minY) minY = L.sea;
   return {
-    strands, segs, grid, tgrid, gates, finish, land: L, grav: def.grav ?? 1, dress: def.dress,
+    strands, segs, trails, grid, tgrid, gates, finish, land: L, grav: def.grav ?? 1, dress: def.dress,
     runout: main[main.length - 1].s - main[fi].s, x0, x1, z0, z1, minY, loops, pipes, lapLen: def.circuit ? main[main.length - 1].s : 0,
     roots, bridges, t: 0, haze: def.haze,
   };
@@ -805,6 +813,7 @@ function altStrand(a: AltDef, main: Sample[], marks: Record<string, number>, L: 
     // The width eases in from the main road's.
     const w = sv < 25 ? A.hw + (hw - A.hw) * smooth(sv / 25) : total - sv < 25 ? B.hw + (hw - B.hw) * smooth((total - sv) / 25) : hw;
     let fl = flush;
+    if (a.trail && sv < a.trail) fl |= GAP | TRAIL | FLUSH;
     if (jl > 0) {
       if (sv > gs - 18 && sv <= gs) { const q = (sv - (gs - 18)) / 18; py += jr * q * q; }
       // Over the gap the (undriven) road keeps the lip's height, so the ramp's last stretch climbs right to the edge.
@@ -1004,12 +1013,21 @@ export function roadTerrain(road: Road, x: number, z: number): RoadGround {
   const n = landAt(L, x, z);
   const list = road.tgrid.get(bkey(Math.floor(x / TB), Math.floor(z / TB)));
   let w = 0, tgt = 0, cut = 0, cutH = 0, isle = NONE, flushNear = false, cap = Infinity;
+  // A trail has the last word on the land along it (outside the roads themselves).
+  let tw = 0, te = 0, onRoad = false;
   if (list) {
     for (const sg of list) {
       const q = near(sg, x, z);
       const hw = sg.hw0 + (sg.hw1 - sg.hw0) * q.t;
       const hc = sg.ay + (sg.by - sg.ay) * q.t;
       if (sg.flags & LOOPJ) continue;
+      if (sg.flags & TRAIL) {
+        const dt = q.d - hw;
+        const k = dt <= 0 ? 1 : dt < 8 ? smooth(1 - dt / 8) : 0;
+        if (k > tw) { tw = k; te = hc - 0.03; }
+        continue;
+      }
+      if (q.d < hw + 0.6) onRoad = true;
       if (sg.flags & STILT) {
         // On stilts: the land stays put, just kept clear below the deck.
         if (q.d < hw + 3 && hc - 3 < cap) cap = hc - 3;
@@ -1064,6 +1082,10 @@ export function roadTerrain(road: Road, x: number, z: number): RoadGround {
     if (c < h) h = c;
     if (cut > 0.6) ravine = true;
   }
+  if (tw > 0 && !onRoad) {
+    h += (te - h) * tw;
+    if (tw > 0.5) { ravine = false; mat = MAT.dirt; }
+  }
   if (L.sea !== undefined && h < L.sea) {
     mat = MAT.water;
     if (h < L.sea - 1.2) ravine = true;
@@ -1089,6 +1111,11 @@ export function roadDist(road: Road, x: number, z: number, max: number, room = f
         if (d < best) best = d < 0 ? 0 : d;
       }
     }
+  }
+  for (const sg of road.trails) {
+    const q = near(sg, x, z);
+    const d = q.d - (sg.hw0 + sg.hw1) / 2;
+    if (d < best) best = d < 0 ? 0 : d;
   }
   // Gaps count as road (the ravine beside them).
   return best;

@@ -154,18 +154,20 @@ export const ALL_MAPS: MapDef[] = [
     road: {
       land: { kind: "plain", seed: 47, base: 10, amp: 40, scale: 340, fall: 30, shoulder: 0.2, mat: 1 },
       start: [0, 0, 20, 0], bank: 5,
-      route: "H5 Mdirt X+ S50 B S140 C L50/60 S40 K1.2 S60 Mmoss R110/26 Mdirt S30 U8 S70 L70/40 S40 Y50/5 S40 @a R40/60 S30 Mmoss L120/24 Mdirt S40 K1.2 S40 R150/22 S30 U6 S50 Mmoss L90/26 @b Mdirt S70 D10 S80 C K1.2 S60 B S100 J4 S20 G30/-3 S60 R60/45 Mmoss L80/30 Mdirt S50 Y70/7 S40 C U8 S60 R120/26 S40 K1.2 S40 K1.2 S60 Mmoss L100/28 Mdirt S50 D8 S90 B S120 Y60/6 S40 C L60/40 R60/40 S60 Mmoss R130/24 Mdirt S60 B S140 F",
+      route: "H5 Mdirt X+ S50 B S140 C L50/60 S40 K1.2 S60 Mmoss R110/26 Mdirt S30 U8 S70 L70/40 @a S40 Y50/5 S40 R40/60 S30 Mmoss L120/24 Mdirt S40 K1.2 S40 R150/22 S30 U6 S50 Mmoss L90/26 @b Mdirt S70 D10 S80 C K1.2 S60 B S100 J4 S20 G30/-3 S60 R60/45 Mmoss L80/30 Mdirt S50 Y70/7 S40 C U8 S60 R120/26 S40 K1.2 S40 K1.2 S60 Mmoss L100/28 Mdirt S50 D8 S90 B S120 Y60/6 S40 C L60/40 R60/40 S60 Mmoss R130/24 Mdirt S60 B S140 F",
       alts: [
-        // The treetop colony: plank walkways up into the canopy, rope bridges
-        // between the trees (no walls), a boost and a leap back down to the track.
-        { from: "a", to: "b", via: [[0.18, 28, 10], [0.36, 56, 18], [0.52, 52, 18], [0.66, 37, 15], [0.793, 20.8, 9]], hw: 4, surf: "wood", stilts: true, bridges: [[0.3, 0.42, 6], [0.55, 0.68, 7]], boost: 0.74, jump: [0.86, 26, 1.5], room: 6 },
+        // The treetop colony: off the road and up the bank on a dirt trail, then
+        // plank walkways up into the canopy, rope bridges between the trees (no
+        // walls), a boost and a leap back down to the track.
+        { from: "a", to: "b", trail: 85, via: [[0.07, 9, 0.3], [0.14, 21, 2.5], [0.22, 33, 5], [0.33, 46, 9], [0.45, 50, 13], [0.593, 51.8, 16.6], [0.694, 48.9, 17], [0.783, 34.8, 14.3], [0.868, 19.4, 8.5]],
+          hw: 4, surf: "wood", stilts: true, bridges: [[0.534, 0.601, 6], [0.696, 0.784, 7]], boost: 0.824, jump: [0.905, 26, 1.5], room: 6 },
       ],
       // Thick mist or blinding sun right at the apex of a turn.
       haze: [[216, "beam"], [377, "mist"], [527, "beam"], [778, "mist"], [922, "beam"], [1550, "mist"], [1838, "beam"], [2050, "mist"], [2475, "beam"], [2605, "mist"]],
       dress: { kit: "jungle", zones: [[0, 250, "camp", "camp"], [250, 1200, "forest", "forest"], [1200, 1900, "cliff", "forest"], [1900, 2400, "forest", "park"], [2400, 2900, "forest", "camp"]],
         set: [["stand", 25, -1, 3], ["stand", 25, 1, 3], ["temple", 2100, 1, 22]] },
     },
-    medals: { vortex: 4204, gold: 4594, silver: 5287, bronze: 6501 }, since: 9,
+    medals: { vortex: 4169, gold: 4556, silver: 5244, bronze: 6447 }, since: 9,
   },
   {
     id: "miami-storm", name: "Miami Storm", biome: "storm", difficulty: "Beginner",
