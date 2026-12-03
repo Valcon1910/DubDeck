@@ -30,6 +30,8 @@ const GRADES: Record<string, Grade> = {
   alpine: { exposure: 1.0, saturation: 1.06, contrast: 1.05, gain: [1.0, 1.0, 1.02], lift: [0.0, 0.005, 0.02], bloom: 0.4, threshold: 1.05, rays: 0.6, haze: 0.35, vignette: 0.25 },
   space: { exposure: 1.05, saturation: 1.1, contrast: 1.12, gain: [1.0, 0.97, 1.06], lift: [0.01, 0.0, 0.03], bloom: 1.0, threshold: 0.75, rays: 0.35, haze: 0.15, vignette: 0.4 },
   baja: { exposure: 1.0, saturation: 1.08, contrast: 1.06, gain: [1.06, 1.0, 0.92], lift: [0.02, 0.01, 0.0], bloom: 0.45, threshold: 1.0, rays: 0.7, haze: 0.5, vignette: 0.28 },
+  // Deep greens, warm sun shafts through the leaves, damp haze.
+  jungle: { exposure: 1.04, saturation: 1.1, contrast: 1.08, gain: [1.0, 1.03, 0.94], lift: [0.0, 0.015, 0.01], bloom: 0.55, threshold: 0.95, rays: 1.0, haze: 0.7, vignette: 0.32 },
   sky: { exposure: 1.02, saturation: 1.08, contrast: 1.03, gain: [1.02, 1.0, 1.0], lift: [0.01, 0.01, 0.03], bloom: 0.6, threshold: 0.95, rays: 0.9, haze: 0.45, vignette: 0.22 },
 };
 /** The older tile maps: a light touch, so they keep their look. */

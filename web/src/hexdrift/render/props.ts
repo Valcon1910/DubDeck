@@ -271,6 +271,7 @@ const THEME_BREAKS: Record<BiomeId, { edge?: BreakKind; fence: boolean; bits: Br
   alpine: { fence: true, bits: ["snowman", "sapling", "crate", "hay"], curve: "tyres", sign: "chevron", block: ["hay", "crate", "snowman"] },
   space: { edge: "beacon", fence: false, bits: ["crate", "barrel"], curve: "beacon", block: ["crate", "barrel"] },
   baja: { fence: true, bits: ["cactus", "barrel", "crate", "tyres"], curve: "tyres", sign: "chevron", block: ["hay", "barrel", "crate", "tyres"] },
+  jungle: { fence: false, bits: ["crate", "barrel"], curve: "lantern", block: ["crate", "barrel", "hay"] },
 };
 
 interface Bit {

@@ -20,6 +20,8 @@ export const WEATHER: Record<BiomeId, Spec> = {
   space: { kind: "wind", count: 220, box: [140, 60, 140], vel: [0, 0, 30], color: "#9fe8ff", alpha: 0.18, size: 0, len: 9 },
   baja: { kind: "dust", count: 900, box: [80, 18, 80], vel: [10, 0.3, -3], color: "#f3dcb2", alpha: 0.36, size: 0.3, len: 0 },
   sky: { kind: "wind", count: 160, box: [110, 50, 110], vel: [3, 0, 26], color: "#ffffff", alpha: 0.16, size: 0, len: 7 },
+  // Spores and seeds drifting in the still, damp air under the canopy.
+  jungle: { kind: "dust", count: 520, box: [70, 24, 70], vel: [0.6, -0.25, 0.4], color: "#eaf6c8", alpha: 0.42, size: 0.13, len: 0 },
 };
 
 const VERT = /* glsl */ `

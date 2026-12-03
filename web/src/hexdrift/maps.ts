@@ -5,7 +5,7 @@ import { buildRoadTrack, buildTrack, startFrom, type Branch, type Spot, type Tra
 import type { RoadDef } from "./sim/road.ts";
 import type { Env } from "./sim/custom.ts";
 
-export type BiomeId = "city" | "canyon" | "glacier" | "sky" | "desert" | "miami" | "storm" | "alpine" | "space" | "baja";
+export type BiomeId = "city" | "canyon" | "glacier" | "sky" | "desert" | "miami" | "storm" | "alpine" | "space" | "baja" | "jungle";
 
 export interface Biome {
   name: string;
@@ -24,6 +24,7 @@ export const BIOMES: Record<BiomeId, Biome> = {
   alpine: { name: "Alpine", sky: "#7fb6ff", fog: "#cfe3f7", ground: "#6f8f5a", road: "#4b4d55", roadAlt: "#47494f", edge: "#ffffff", wall: "#c9ced6", accent: "#ff5a3d", fogNear: 300, fogFar: 1800 },
   space: { name: "Space", sky: "#05030f", fog: "#0a0720", ground: "#1b1830", road: "#2b2d3e", roadAlt: "#282a3a", edge: "#7cf7ff", wall: "#5b3dff", accent: "#ff3df2", fogNear: 600, fogFar: 2600 },
   baja: { name: "Baja", sky: "#9cc8f0", fog: "#efd9b4", ground: "#d9b27a", road: "#9a7552", roadAlt: "#93704e", edge: "#fff3d6", wall: "#b9874f", accent: "#ff7a1a", fogNear: 260, fogFar: 1600 },
+  jungle: { name: "Jungle", sky: "#9fc9a8", fog: "#b9d4b0", ground: "#4f6b32", road: "#6b5236", roadAlt: "#654d33", edge: "#e8dcb8", wall: "#5a4232", accent: "#ff8a1f", fogNear: 60, fogFar: 900 },
   desert: { name: "Desert", sky: "#ffd9a0", fog: "#ffe2b4", ground: "#e8c27a", road: "#6b5b4b", roadAlt: "#625344", edge: "#fff3d6", wall: "#c98a3d", accent: "#ff6b3d", fogNear: 180, fogFar: 720 },
 };
 
