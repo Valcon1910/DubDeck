@@ -149,7 +149,7 @@ export const ALL_MAPS: MapDef[] = [
   },
   {
     id: "jungle-vertigo", name: "Jungle Vertigo", biome: "jungle", difficulty: "Expert",
-    blurb: "A dirt track carved through the rainforest. Giant roots that throw you into the air, moss that steals your grip mid-corner, rope bridges swinging over the gorges and mist that hides the apex. Up in the canopy, a tree colony's plank walkways cut the corner, if you can stay on them.",
+    blurb: "The temple stone breaks loose at the start and chases you down the gorge. Smash through the camps, jump the pits and find the waterfall before it finds you. Through the falls, a cave climbs back up into the rainforest: rope bridges, moss, mist and the treetop colony's walkways, if you can stay on them.",
     road: {
       land: { kind: "plain", seed: 47, base: 55, amp: 40, scale: 340, fall: 30, shoulder: 0.2, mat: 1, peaks: [[0, 0, 85, 1100], [-600, 450, 25, 300], [-930, 1180, 40, 260]] },
       start: [0, 0, 150, 0], bank: 5,
@@ -166,11 +166,17 @@ export const ALL_MAPS: MapDef[] = [
           hw: 4, surf: "wood", stilts: true, bridges: [[0.534, 0.601, 6], [0.696, 0.784, 7]], boost: 0.824, jump: [0.905, 26, 1.5], room: 6 },
       ],
       // Thick mist or blinding sun right at the apex of a turn.
-      haze: [[216, "beam"], [377, "mist"], [527, "beam"], [778, "mist"], [922, "beam"], [1550, "mist"], [1838, "beam"], [2050, "mist"], [2475, "beam"], [2605, "mist"]],
-      dress: { kit: "jungle", zones: [[0, 250, "camp", "camp"], [250, 1200, "forest", "forest"], [1200, 1900, "cliff", "forest"], [1900, 2400, "forest", "park"], [2400, 2900, "forest", "camp"]],
-        set: [["stand", 25, -1, 3], ["stand", 25, 1, 3], ["temple", 2100, 1, 22]] },
+      haze: [[377, "mist"], [922, "beam"], [1550, "mist"], [2232, "beam"], [2475, "beam"], [2605, "mist"], [3150, "beam"], [3520, "mist"]],
+      dress: { kit: "jungle", zones: [[0, 1709, "cliff", "cliff"], [2219, 2600, "forest", "forest"], [2600, 3200, "forest", "camp"], [3200, 3971, "forest", "forest"]],
+        set: [["temple", 3300, 1, 22]],
+        // The temple the stone sits on, right behind the start.
+        objs: [["temple", 0, -52, 0, 0]],
+        // Through the camps the stone flattens anything you leave standing; rocks to dodge.
+        onRoad: [["smash_crates", 130, -3.5, true], ["smash_hut", 285, 3, true], ["smash_hut", 300, -3.5, true], ["boulder_a", 610, 4, false], ["boulder_a", 640, -4, false],
+          ["smash_fence", 805, 0, true], ["boulder_a", 950, -4, false], ["smash_hut", 1010, 3.5, true], ["smash_crates", 1015, -3, true], ["smash_crates", 1260, 2.5, true],
+          ["smash_fence", 1480, 0, true], ["boulder_a", 1540, 4, false], ["smash_crates", 1590, -3, true], ["smash_crates", 1594, 3, true]] },
     },
-    medals: { vortex: 4169, gold: 4556, silver: 5244, bronze: 6447 }, since: 9,
+    medals: { vortex: 5535, gold: 6048, silver: 6961, bronze: 8559 }, since: 9,
   },
   {
     id: "miami-storm", name: "Miami Storm", biome: "storm", difficulty: "Beginner",
