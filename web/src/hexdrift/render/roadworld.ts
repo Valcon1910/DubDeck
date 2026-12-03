@@ -203,7 +203,12 @@ export function buildRoadWorld(track: Track, biome: Biome, id: BiomeId, lookIn?:
   // Until the scenery is in, nothing to knock over.
   const none = { hit() {}, update() {}, reset() {} } as unknown as World["breakables"];
   jobs.push(() => { props = buildProps(group, track, biome, id, geos, mats); });
-  jobs.push(() => { kit = buildKit(group, road, look.night, new THREE.Color(look.skyHorizon), biome.fogFar, time); });
+  jobs.push(() => {
+    kit = buildKit(group, road, look.night, new THREE.Color(look.skyHorizon), biome.fogFar, time);
+    // Smashed scenery over the void disappears from the kit's drawing too.
+    const kv = kit;
+    props?.breakables.hiders.push((s, show) => { if (s.kit) kv.hide(s.kit, s.x, s.z, show); });
+  });
   const total = jobs.length + (landWait ? 1 : 0) + 1;
   let kitIn = false;
   const world: World = {

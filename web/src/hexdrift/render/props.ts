@@ -301,11 +301,22 @@ export class Breakables {
   private one = new THREE.Vector3(1, 1, 1);
   private up = new THREE.Vector3(0, 1, 0);
   private dimmed = new THREE.Color("#3a3a40");
+  /** Solid scenery over the void that breaks when hit (Solid.brk): the sim lets the car through, this smashes it. */
+  private brk = new Map<number, Solid[]>();
+  private broken = new Set<Solid>();
+  /** Hide (or show again) a broken solid: one for the props drawn here, one for a kit's. */
+  hiders: ((s: Solid, show: boolean) => void)[] = [];
 
   constructor(private track: Track, group: THREE.Group, theme: BiomeId, geos: G[], mats: THREE.Material[]) {
     const plan = THEME_BREAKS[theme];
     const spots: { k: BreakKind; x: number; z: number; yaw: number; y?: number }[] = [];
     const solids = propsOf(track);
+    for (const sd of solids.list) {
+      if (!sd.brk) continue;
+      const k = key(Math.round(sd.x / CELL), Math.round(sd.z / CELL));
+      const l = this.brk.get(k);
+      if (l) l.push(sd); else this.brk.set(k, [sd]);
+    }
     const free = (x: number, z: number, r: number) => {
       if (!roadClear(track, x, z, r + 0.3)) return false;
       const list = solids.cells.get(key(Math.round(x / CELL), Math.round(z / CELL)));
@@ -531,6 +542,7 @@ export class Breakables {
    * Returns what broke, for particles and sounds.
    */
   hit(x: number, y: number, z: number, vx: number, vz: number, out: Smash[]) {
+    if (this.brk.size) this.smashSolids(x, y, z, vx, vz, out);
     const list = this.cells.get(key(Math.round(x / CELL), Math.round(z / CELL)));
     if (!list) return;
     const sp = Math.sqrt(vx * vx + vz * vz);
@@ -566,6 +578,34 @@ export class Breakables {
       if (this.meshes[b.kind].glow?.instanceColor) this.meshes[b.kind].glow!.instanceColor!.needsUpdate = true;
       this.moving.push(b);
       out.push({ x: b.x, y: b.y + Math.min(def.h, 1.5) * 0.6, z: b.z, color: def.chips, sound: def.sound, hard: k });
+    }
+  }
+
+  /** Solids over the void the car runs into: gone in a burst of bits (the car carries on, and falls). */
+  private smashSolids(x: number, y: number, z: number, vx: number, vz: number, out: Smash[]) {
+    const cx = Math.round(x / CELL), cz = Math.round(z / CELL);
+    const sp = Math.sqrt(vx * vx + vz * vz);
+    for (let ox = -1; ox <= 1; ox++) for (let oz = -1; oz <= 1; oz++) {
+      const list = this.brk.get(key(cx + ox, cz + oz));
+      if (!list) continue;
+      for (const sd of list) {
+        if (this.broken.has(sd) || y > sd.top || y + 1.4 < sd.y) continue;
+        const dx = x - sd.x, dz = z - sd.z, pad = 1.3;
+        let inside: boolean;
+        if (sd.box && sd.fx !== undefined && sd.fz !== undefined) {
+          const lx = dx * sd.fz - dz * sd.fx, lz = dx * sd.fx + dz * sd.fz;
+          inside = Math.abs(lx) < sd.a + pad && Math.abs(lz) < sd.b + pad;
+        } else if (sd.box) inside = Math.abs(dx) < sd.a + pad && Math.abs(dz) < sd.b + pad;
+        else inside = (dx / (sd.a + pad)) ** 2 + (dz / (sd.b + pad)) ** 2 < 1;
+        if (!inside) continue;
+        this.broken.add(sd);
+        for (const h of this.hiders) h(sd, false);
+        const tree = sd.kind === "pine" || sd.kind === "palm" || /oak|blossom|cypress|lantern|gazebo|cottage|windmill/.test(sd.kit ?? "");
+        const color = sd.kind === "rock" ? "#9a9aa8" : tree ? (sd.kind === "pine" ? "#2f6b3a" : "#7a5a3a") : sd.kit === "crystal" ? "#b9e4ff" : "#c9d3e0";
+        // Big things make a bigger mess.
+        const size = Math.min(1.5, (sd.a + sd.b) / 6);
+        out.push({ x: sd.x, y: Math.max(y, sd.y) + 1, z: sd.z, color, sound: tree ? "wood" : "metal", hard: Math.min(1, sp / 40) + size });
+      }
     }
   }
 
@@ -620,6 +660,8 @@ export class Breakables {
 
   /** Everything back where it stood. */
   reset() {
+    for (const sd of this.broken) for (const h of this.hiders) h(sd, true);
+    this.broken.clear();
     const c = new THREE.Color();
     for (const b of this.bits) {
       if (!b.hit) continue;
@@ -670,6 +712,8 @@ export function buildProps(group: THREE.Group, track: Track, biome: Biome, id: B
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s3 = new THREE.Vector3();
   const up = new THREE.Vector3(0, 1, 0);
   const c = new THREE.Color();
+  // Where each breakable solid is drawn (to hide it once it's smashed).
+  const drawn = new Map<Solid, { im: THREE.InstancedMesh; i: number; m: THREE.Matrix4 }>();
   for (const [kind, list] of byKind) {
     if (kind === "kit") continue; // drawn by render/kit.ts
     let geo: G;
@@ -705,6 +749,7 @@ export function buildProps(group: THREE.Group, track: Track, biome: Biome, id: B
       v.set(sd.x, sd.y + (kind === "stand" || kind === "parked" ? 0.4 : 0), sd.z);
       m.compose(v, q, s3);
       im.setMatrixAt(i, m);
+      if (sd.brk) drawn.set(sd, { im, i, m: m.clone() });
       im.setColorAt(i, c.set(pal ? pal[Math.floor(sd.v * pal.length) % pal.length] : "#ffffff"));
     });
     // Trees, rocks, parked cars and pylons: thinned out on medium, gone on low (setPropDetail).
@@ -756,6 +801,19 @@ export function buildProps(group: THREE.Group, track: Track, biome: Biome, id: B
   }
 
   const breakables = new Breakables(track, group, id, geos, mats);
+  if (drawn.size) {
+    const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    breakables.hiders.push((sd, show) => {
+      const d = drawn.get(sd);
+      if (!d) return;
+      const mm = show ? d.m : zero;
+      d.im.setMatrixAt(d.i, mm);
+      // (And in the copy the quality levels restore from.)
+      const all = d.im.userData.deco as Float32Array | undefined;
+      if (all) mm.toArray(all, d.i * 16);
+      d.im.instanceMatrix.needsUpdate = true;
+    });
+  }
   return {
     breakables,
     update(dt, ch) {
