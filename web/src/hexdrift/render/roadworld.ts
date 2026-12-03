@@ -181,7 +181,8 @@ export function buildRoadWorld(track: Track, biome: Biome, id: BiomeId, lookIn?:
   const glow = new Builder();
   edges(misc, track, look);
   barriers(misc, glow, road, look, biome);
-  tunnels(misc, glow, road, look);
+  if (id === "jungle") cave(misc, glow, road, look);
+  else tunnels(misc, glow, road, look);
   gantries(misc, glow, road, look, biome);
   const mg = misc.geometry(); geos.push(mg);
   const mm = new THREE.MeshLambertMaterial({ vertexColors: true });
@@ -921,6 +922,67 @@ function tunnels(b: Builder, glow: Builder, road: Road, L: Look) {
       };
       if (!(pts[i - 1]?.flags & TUN)) portal(a, -1);
       if (!(c.flags & TUN)) portal(c, 1);
+    }
+  }
+}
+
+/**
+ * Jungle tunnels are caves: rough rock instead of concrete, higher and wider
+ * than the road, wet and dark, lit only by glowing seams (and the kit's
+ * crystals). The cliff and the rock arch cover the ends, so no portals.
+ */
+function cave(b: Builder, glow: Builder, road: Road, L: Look) {
+  const land = new THREE.Color(L.ground[2]);
+  const rockA = new THREE.Color("#5b5247"), rockB = new THREE.Color("#3d3833"), wet = new THREE.Color("#2c3a36"), seam = new THREE.Color("#5ff0c8");
+  // A bumpy offset, the same at the shared edge of two rings (from the ring's position, not its index).
+  const bump = (x: number, z: number, k: number) => {
+    const h = Math.sin(x * 0.37 + k * 1.7) * Math.cos(z * 0.41 - k * 2.3) + Math.sin(x * 0.11 - z * 0.13 + k);
+    return h * 0.45;
+  };
+  const N = 12;
+  for (const st of road.strands) {
+    const pts = st.pts;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], c = pts[i + 1];
+      if (!(a.flags & TUN)) continue;
+      // An oval from floor edge to floor edge: wider than the road, a high roof.
+      const ring = (p: Sample) => {
+        const out: number[][] = [];
+        for (let k = 0; k <= N; k++) {
+          const ang = Math.PI * (1 - k / N);
+          const w = p.hw + 1.4, h = 8.5;
+          const lat = Math.cos(ang) * w * (1 + 0.15 * Math.sin(ang)), up = Math.sin(ang) * h - 0.3;
+          const q = side(p, lat, up);
+          const e = k === 0 || k === N ? 0 : bump(q[0], q[2], k);
+          // Pushed out from the middle (never into the road).
+          const nx = -p.dz * Math.cos(ang), nz = p.dx * Math.cos(ang);
+          out.push([q[0] + nx * Math.abs(e), q[1] + Math.sin(ang) * e, q[2] + nz * Math.abs(e)]);
+        }
+        return out;
+      };
+      const ra = ring(a), rc = ring(c);
+      for (let k = 0; k < N; k++) {
+        const up = Math.sin(Math.PI * (1 - (k + 0.5) / N));
+        const col = up > 0.85 ? rockB : (k + i) % 3 === 0 ? wet : rockA;
+        b.quad(ra[k], ra[k + 1], rc[k + 1], rc[k], col);
+      }
+      // Glowing seams in the rock now and then.
+      if (i % 7 === 3) {
+        const k = 2 + (i % 4), A = ra[k], B = ra[k + 1], C = rc[k + 1], D = rc[k];
+        const mid = (u: number[], v: number[], t: number) => [u[0] + (v[0] - u[0]) * t, u[1] + (v[1] - u[1]) * t, u[2] + (v[2] - u[2]) * t];
+        glow.quad2(mid(A, D, 0.3), mid(A, D, 0.42), mid(B, C, 0.62), mid(B, C, 0.5), seam);
+      }
+      // The ground over the cave.
+      const top = (p: Sample, lat: number) => {
+        const q = side(p, lat);
+        const h = landAt(road.land, q[0], q[2]).h;
+        return [q[0], Math.max(h, p.y + 12), q[2]];
+      };
+      const span = [-1.9, -1.3, -0.6, 0, 0.6, 1.3, 1.9];
+      for (let k = 0; k < span.length - 1; k++) {
+        const A0 = top(a, span[k] * a.hw), A1 = top(a, span[k + 1] * a.hw), C0 = top(c, span[k] * c.hw), C1 = top(c, span[k + 1] * c.hw);
+        b.quad(A0, C0, C1, A1, land);
+      }
     }
   }
 }

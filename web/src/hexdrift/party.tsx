@@ -23,6 +23,8 @@ export interface PartyRun {
   /** Wires the game into the room (other cars, your car out, the start); returns the undo. */
   attach(g: Game): () => void;
   finished(ticks: number): void;
+  /** Out of the race (caught by the boulder). */
+  crushed?(): void;
   /** Your place and lap, shown in the race's top bar. */
   hud: ReactNode;
   /** Over the race (waiting for the start, or for the others to finish). */
@@ -125,12 +127,13 @@ export function Party({ code, sb, me, myName, nameOf, race, podium }: {
   if (stage.k === "race" && stage.who.includes(me) && inRoom) {
     const map = defOf(stage.map)!;
     const mine = stage.times.get(me);
-    const left = stage.who.filter((e) => !stage.times.has(e) && members.some((m) => m.email === e)).length;
+    const left = stage.who.filter((e) => !stage.times.has(e) && !stage.out.has(e) && members.some((m) => m.email === e)).length;
     const closes = stage.firstAt ? Math.max(0, Math.ceil((CLOSE_AFTER - (now - stage.firstAt)) / 1000)) : 0;
     const run: PartyRun = {
       slot: stage.who.indexOf(me), of: stage.who.length, laps: stage.laps,
       attach: (g) => s.attach(g),
       finished: (ticks) => s.finished(ticks),
+      crushed: () => s.crushed(),
       hud: hud && <>
         <span className="hx-chip hx-place" aria-label={`Place ${hud.place} of ${hud.of}`}>P{hud.place}<span className="hx-dim">/{hud.of}</span></span>
         {stage.laps > 1 && <span className="hx-chip"><span className="hx-dim">LAP</span> {hud.lap}/{stage.laps}</span>}

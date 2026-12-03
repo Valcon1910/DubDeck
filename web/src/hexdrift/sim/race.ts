@@ -4,7 +4,7 @@
 // record checks on the server later).
 import { clamp, datan2, dcos, dsin } from "./math.ts";
 import { CELL, DIRV, groundAt, HALF_W, heightAlong, key, local, CURVE_IN, CURVE_OUT, LEVEL, THICK, WALL_H, WALL_T, yawOf, type Piece, type Spot, type Track } from "./track.ts";
-import { loopAxes, loopLean, loopPoint, loopProbe, pipeAxes, pipeFloor, pipePoint, pipeProbe, pipeTop, roadSolids, type Loop, type Pipe } from "./road.ts";
+import { boulderS, loopAxes, loopLean, loopPoint, loopProbe, pipeAxes, pipeFloor, pipePoint, pipeProbe, pipeTop, roadSolids, type Loop, type Pipe } from "./road.ts";
 import { hitParts, type Mat } from "./parts.ts";
 import { NO_GROUND, terrainAt } from "./terrain.ts";
 import { hitSolids } from "./props.ts";
@@ -87,7 +87,8 @@ function place(car: Car, p: Spot) {
   car.loop = -1; car.pipe = -1; car.pa = 0; car.load = 0; car.ls = 0; car.ll = 0; car.tx = 0; car.ty = 0; car.tz = 0; car.part = ""; car.sink = 0;
 }
 
-export type Phase = "countdown" | "running" | "finished";
+/** crushed: caught by the boulder (a boulder chase): the run is over, it doesn't finish. */
+export type Phase = "countdown" | "running" | "finished" | "crushed";
 
 export interface Race {
   track: Track;
@@ -103,12 +104,15 @@ export interface Race {
   /** Laps done, and how many make the race (circuits; 1 everywhere else). */
   lap: number;
   laps: number;
+  /** A boulder chase still on: the main road sample the car is nearest (it only moves along). Null when there's none, or it's over. */
+  chase: { i: number } | null;
 }
 
 export function newRace(track: Track): Race {
   const car = {} as Car;
   place(car, track.spawn);
-  return { track, car, phase: "countdown", tick: 0, cps: new Set(track.passed ?? []), respawnAt: track.spawn, inputs: [], splits: [], finishTicks: 0, lap: 0, laps: 1 };
+  return { track, car, phase: "countdown", tick: 0, cps: new Set(track.passed ?? []), respawnAt: track.spawn, inputs: [], splits: [], finishTicks: 0, lap: 0, laps: 1,
+    chase: track.road?.chase ? { i: 0 } : null };
 }
 
 /** Steps since GO (the race time). */
@@ -123,7 +127,7 @@ export function step(r: Race, byte: number) {
     if (r.tick >= COUNTDOWN) r.phase = "running";
     return;
   }
-  if (r.phase === "finished") return;
+  if (r.phase === "finished" || r.phase === "crushed") return;
   r.inputs.push(byte);
   const steer = ((byte & 15) - 7) / 7;
   const gas = (byte & 16) !== 0, brake = (byte & 32) !== 0, drift = (byte & 64) !== 0;
@@ -131,6 +135,7 @@ export function step(r: Race, byte: number) {
   car.hit = 0; car.land = 0;
 
   if (byte & 128) { respawn(r); return; }
+  if (r.chase && chaseStep(r)) return;
   if (car.sink > 0) { sinkStep(r); return; }
   if (car.loop >= 0) { loopStep(r, steer, gas, brake, drift); return; }
   if (car.pipe >= 0) { pipeStep(r, steer, gas, brake, drift); return; }
@@ -702,7 +707,32 @@ function gates(r: Race, px: number, pz: number) {
 }
 
 function respawn(r: Race) {
+  // In a boulder chase there's nowhere to go back to.
+  if (r.chase) { r.phase = "crushed"; return; }
   place(r.car, r.respawnAt);
+}
+
+/**
+ * The boulder chase, before the car moves this step: true if it's crushed.
+ * The car's place along the main road is its nearest sample, looked for a
+ * little either side of the last (it's always on the main road meanwhile).
+ */
+function chaseStep(r: Race): boolean {
+  const road = r.track.road!, ch = road.chase!, main = road.strands[0].pts, car = r.car, st = r.chase!;
+  let best = Infinity, bi = st.i;
+  const lo = st.i - 8 < 0 ? 0 : st.i - 8, hi = st.i + 16 > main.length - 1 ? main.length - 1 : st.i + 16;
+  for (let i = lo; i <= hi; i++) {
+    const dx = main[i].x - car.x, dz = main[i].z - car.z, d = dx * dx + dz * dz;
+    if (d < best) { best = d; bi = i; }
+  }
+  st.i = bi;
+  const p = main[bi];
+  const prog = p.s + (car.x - p.x) * p.dx + (car.z - p.z) * p.dz;
+  if (prog >= ch.end) { r.chase = null; return false; }
+  const b = boulderS(ch, r.tick - COUNTDOWN);
+  // Caught (its front has reached the car), or down a pit.
+  if (prog < b + ch.r * 0.8 || car.y < p.y - 7) { r.phase = "crushed"; return true; }
+  return false;
 }
 
 /** "1:02.350" from steps. */

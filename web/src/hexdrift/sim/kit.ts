@@ -151,6 +151,11 @@ export const KITS: Record<string, Record<string, KitDef>> = {
     // The giants (seen out to the fog): only their trunks are solid, not the buttress roots.
     kapok_a: { a: 1.6, b: 1.6, h: 35, round: true, vista: true }, kapok_b: { a: 1.4, b: 1.4, h: 30, round: true, vista: true },
     fig: { a: 1.8, b: 1.8, h: 22, round: true, vista: true },
+    // The boulder chase: the stone itself (drawn by the game, never placed), things on the road, the waterfall and the cave.
+    rolling_stone: { a: 6, b: 6, h: 12, solid: false },
+    smash_hut: { a: 2.2, b: 1.8, h: 4.2 }, smash_crates: { a: 1.8, b: 0.8, h: 2 }, smash_fence: { a: 2.5, b: 0.4, h: 2.4 },
+    falls_cliff: { a: 36, b: 12, cz: -10, h: 42, solid: false, vista: true }, cave_exit: { a: 12, b: 4, h: 16, solid: false, vista: true },
+    crystals: { a: 1, b: 1, h: 2, solid: false }, stalag: { a: 1, b: 1, h: 3, solid: false },
     giant_a: { a: 2.1, b: 2.1, h: 30, round: true, vista: true }, giant_b: { a: 2.1, b: 2.1, h: 27, round: true, vista: true },
     canopy_a: { a: 0.6, b: 0.6, h: 18, round: true }, canopy_b: { a: 0.5, b: 0.5, h: 14, round: true }, canopy_c: { a: 0.55, b: 0.55, h: 16, round: true },
     acai: { a: 1, b: 1, h: 14, round: true }, treefern: { a: 0.3, b: 0.3, h: 6, round: true }, bamboo: { a: 1.2, b: 1.2, h: 14, round: true },
@@ -228,7 +233,7 @@ const MIXES: Record<string, Partial<Record<Strip, Mix>>> = {
 };
 
 /** A placed kit object. (fx, fz) is the way its front faces. */
-export interface Placed { o: string; x: number; y: number; z: number; fx: number; fz: number; v: number }
+export interface Placed { o: string; x: number; y: number; z: number; fx: number; fz: number; v: number; brk?: boolean }
 /** A side street: a straight run between two points (traffic drives it). */
 export interface Street { ax: number; az: number; bx: number; bz: number }
 
@@ -375,6 +380,18 @@ export function compose(road: Road): Composed | null {
     put(o, x, z, p.dz * side, -p.dx * side, hash(i, side, 90), 1, 0);
   }
 
+  // ── On the road itself: things to smash through, rocks to dodge ──
+  for (const [o, s, lat, brk] of dress.onRoad ?? []) {
+    const d = kit[o];
+    if (!d) continue;
+    let i = 0;
+    while (i < main.length - 1 && main[i].s < s) i++;
+    const p = main[i];
+    const [x, z] = at(p, lat, 0);
+    placed.push({ o, x, y: p.y + p.bank * lat - 0.05, z, fx: p.dx, fz: p.dz, v: hash(i, Math.round(lat * 10), 306), brk: brk ? true : undefined });
+    occ.box(x, z, p.dx, p.dz, d.a, d.b, 0, true, true);
+  }
+
   // ── The track's own pieces: giant roots over the humps, bridge anchors, stilts and treetop colonies ──
   if (kit.root_arch) {
     for (const r of road.roots) {
@@ -436,6 +453,35 @@ export function compose(road: Road): Composed | null {
       }
     });
   }
+  if (kit.falls_cliff) {
+    // Tunnels in the jungle are caves: a cliff (with the waterfall) round the way in,
+    // a rock arch at the way out, crystals on the walls and stalagmites along the floor.
+    road.strands.forEach((st, si) => {
+      const pts = st.pts;
+      let n = 0;
+      for (let i = 1; i < pts.length - 1; i++) {
+        const p = pts[i], a = pts[i - 1];
+        const inT = (p.flags & TUN) !== 0, wasT = (a.flags & TUN) !== 0;
+        if (inT && !wasT) {
+          placed.push({ o: "falls_cliff", x: p.x - p.dx * 0.5, y: p.y - 0.3, z: p.z - p.dz * 0.5, fx: -p.dx, fz: -p.dz, v: hash(si, i, 307) });
+          occ.box(p.x - p.dx * 10, p.z - p.dz * 10, p.dx, p.dz, 36, 14, 0, true, true);
+        } else if (!inT && wasT) {
+          placed.push({ o: "cave_exit", x: p.x, y: p.y - 0.3, z: p.z, fx: p.dx, fz: p.dz, v: hash(si, i, 308) });
+          occ.box(p.x, p.z, p.dx, p.dz, 13, 5, 0, true, true);
+        } else if (inT && i % 6 === 0) {
+          const side = (n++ % 2) ? 1 : -1;
+          const [x, z] = at(p, side * (p.hw + 0.7), 0);
+          // crystals point toward -x: on the right wall face left (fx = d), on the left wall turned round.
+          placed.push({ o: "crystals", x, y: p.y + 2.2 + (n % 3) * 0.8, z, fx: side * p.dx, fz: side * p.dz, v: hash(si, i, 309) });
+          if (n % 2 === 0) {
+            const [sx, sz] = at(p, -side * (p.hw + 0.2), 1.5);
+            placed.push({ o: "stalag", x: sx, y: p.y - 0.2, z: sz, fx: p.dx, fz: p.dz, v: hash(si, i, 310) });
+          }
+        }
+      }
+    });
+  }
+
   if (kit.giant_a) {
     // The canopy: giants either side of the road, their crowns meeting over it.
     // Left out round the sun shafts (that's the gap they come through) and

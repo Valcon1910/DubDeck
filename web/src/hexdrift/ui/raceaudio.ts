@@ -35,7 +35,7 @@ export interface AudioState {
   boosting: boolean;
   surface: Surface;
   /** Racing, or still on the grid (revving allowed), or done. */
-  phase: "countdown" | "running" | "finished";
+  phase: "countdown" | "running" | "finished" | "crushed";
   /** Metres from the start line (for the crowd). */
   fromStart: number;
   /** Speed lost into a wall this frame (m/s): a grinding scrape while it lasts. */
@@ -124,6 +124,7 @@ export class RaceAudio {
   private squeal!: ReturnType<typeof noiseVoice>;
   private squeal2!: ReturnType<typeof noiseVoice>;
   private roll!: ReturnType<typeof noiseVoice>;
+  private quake: ReturnType<typeof noiseVoice> | null = null;
   private grit!: ReturnType<typeof noiseVoice>;
   private wind!: ReturnType<typeof noiseVoice>;
   private jet!: ReturnType<typeof noiseVoice>;
@@ -213,6 +214,9 @@ export class RaceAudio {
     this.squeal = noiseVoice(c, this.white, this.bus, "bandpass", 1100, 9);
     this.squeal2 = noiseVoice(c, this.white, this.bus, "bandpass", 1650, 11);
     this.roll = noiseVoice(c, brown, this.bus, "lowpass", 300, 0.7);
+    // A boulder rolling after you: a deep rumble, set from outside.
+    this.quake = noiseVoice(c, brown, this.bus, "lowpass", 70, 1.2);
+    this.nodes.push(this.quake.s);
     this.grit = noiseVoice(c, this.white, this.bus, "bandpass", 900, 0.8);
     this.wind = noiseVoice(c, this.white, this.bus, "bandpass", 500, 0.6);
     this.jet = noiseVoice(c, this.white, this.bus, "bandpass", 900, 0.7);
@@ -460,6 +464,15 @@ export class RaceAudio {
   private clank(k: number) { this.hit(320 + Math.random() * 80, 6, 0.1 + 0.12 * k, 0.07); }
 
   /** A clap of thunder (storm lightning). */
+  /** The ground rumbling (0 silent – 1 right behind you), with a slow throb as it turns over. */
+  rumble(k: number) {
+    if (!this.c || !this.quake) return;
+    const t = this.c.currentTime;
+    const throb = 0.75 + 0.25 * Math.sin(performance.now() / 260);
+    this.quake.g.gain.setTargetAtTime(this.paused ? 0 : clamp(k, 0, 1) * 1.6 * throb, t, 0.12);
+    this.quake.filt.frequency.setTargetAtTime(55 + 60 * clamp(k, 0, 1), t, 0.2);
+  }
+
   thunder(k = 1) {
     if (!this.c || this.paused || isMuted()) return;
     this.hit(120, 0.6, 0.5 * k, 2.2 + Math.random(), "lowpass", 0.2 + Math.random() * 0.6);

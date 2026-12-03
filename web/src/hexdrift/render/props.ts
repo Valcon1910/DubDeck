@@ -600,7 +600,7 @@ export class Breakables {
         if (!inside) continue;
         this.broken.add(sd);
         for (const h of this.hiders) h(sd, false);
-        const tree = sd.kind === "pine" || sd.kind === "palm" || /oak|blossom|cypress|lantern|gazebo|cottage|windmill/.test(sd.kit ?? "");
+        const tree = sd.kind === "pine" || sd.kind === "palm" || /oak|blossom|cypress|lantern|gazebo|cottage|windmill|smash_/.test(sd.kit ?? "");
         const color = sd.kind === "rock" ? "#9a9aa8" : tree ? (sd.kind === "pine" ? "#2f6b3a" : "#7a5a3a") : sd.kit === "crystal" ? "#b9e4ff" : "#c9d3e0";
         // Big things make a bigger mess.
         const size = Math.min(1.5, (sd.a + sd.b) / 6);
