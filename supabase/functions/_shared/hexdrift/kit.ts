@@ -10,7 +10,7 @@
 // the layout comes only from the track: hashes and road geometry, with
 // only + - * / sqrt and Math.floor / Math.imul.
 import { dcos, dsin, hash } from "./math.ts";
-import { BRIDGE, GAP, landAt, MAT, roadDist, roadTerrain, STILT, TUN, WL, WR, type Road, type Sample, type Strip } from "./road.ts";
+import { BRIDGE, GAP, landAt, MAT, roadDist, roadTerrain, STILT, TRAIL, TUN, WL, WR, type Road, type Sample, type Strip } from "./road.ts";
 
 /** An object of a kit: its solid footprint (half sizes across a and deep b, centre shift cx/cz in its own frame), height, and room kept clear in front. */
 export interface KitDef {
@@ -152,6 +152,7 @@ export const KITS: Record<string, Record<string, KitDef>> = {
     // The giants (seen out to the fog): only their trunks are solid, not the buttress roots.
     kapok_a: { a: 1.6, b: 1.6, h: 35, round: true, vista: true }, kapok_b: { a: 1.4, b: 1.4, h: 30, round: true, vista: true },
     fig: { a: 1.8, b: 1.8, h: 22, round: true, vista: true },
+    giant_a: { a: 2.1, b: 2.1, h: 30, round: true, vista: true }, giant_b: { a: 2.1, b: 2.1, h: 27, round: true, vista: true },
     canopy_a: { a: 0.6, b: 0.6, h: 18, round: true }, canopy_b: { a: 0.5, b: 0.5, h: 14, round: true }, canopy_c: { a: 0.55, b: 0.55, h: 16, round: true },
     acai: { a: 1, b: 1, h: 14, round: true }, treefern: { a: 0.3, b: 0.3, h: 6, round: true }, bamboo: { a: 1.2, b: 1.2, h: 14, round: true },
     // The undergrowth: drawn only (you plough through it).
@@ -418,6 +419,52 @@ export function compose(road: Road): Composed | null {
         lastHouse = p.s;
       }
     });
+  }
+
+  if (kit.lanterns) {
+    // A shortcut's trail across the open ground: lantern posts either side, leading the way.
+    road.strands.forEach((st, si) => {
+      let last = -1e9, n = 0;
+      for (const p of st.pts) {
+        if (!(p.flags & TRAIL) || p.s < 12 || p.s - last < 14) continue;
+        for (const side of [-1, 1]) {
+          const [x, z] = at(p, side * (p.hw + 1.6), 0);
+          if (roadDist(road, x, z, 3) < 1) continue;
+          placed.push({ o: "lanterns", x, y: roadTerrain(road, x, z).h - 0.1, z, fx: p.dz * side, fz: -p.dx * side, v: hash(si, n++, 305) });
+          occ.box(x, z, p.dx, p.dz, 0.6, 0.6, 0, true, true);
+        }
+        last = p.s;
+      }
+    });
+  }
+  if (kit.giant_a) {
+    // The canopy: giants either side of the road, their crowns meeting over it.
+    // Left out round the sun shafts (that's the gap they come through) and
+    // round the treetop colony (their leaves would swallow the walkways).
+    const beams = (road.haze ?? []).filter(([, k]) => k === "beam").map(([s]) => s);
+    const high: Sample[] = [];
+    road.strands.forEach((st, si) => { if (si) for (let i = 0; i < st.pts.length; i += 4) high.push(st.pts[i]); });
+    let n = 0;
+    for (let s = 12; s < total - 12; s += 14) {
+      if (beams.some((b) => Math.abs(b - s) < 30)) continue;
+      let i = 0;
+      while (i < main.length - 1 && main[i].s < s) i++;
+      const p = main[i];
+      if (p.flags & (BRIDGE | TUN)) continue;
+      for (const side of [-1, 1]) {
+        for (const off of [0, 3, 6]) {
+          const [x, z] = at(p, side * (p.hw + 6 + off), (n % 2) * 5);
+          if (high.some((q) => (q.x - x) ** 2 + (q.z - z) ** 2 < 24 * 24)) break;
+          const o = n % 3 === 2 ? "giant_b" : "giant_a";
+          if (!put(o, x, z, p.dx, p.dz, hash(i, side, 304), 4, 1)) continue;
+          // On a bank above the road it's sunk into it, so its roof stays just over the road.
+          const t = placed[placed.length - 1];
+          if (t.y > p.y + 1) t.y = p.y + 1;
+          n++;
+          break;
+        }
+      }
+    }
   }
 
   if (dress.auto === false) {
