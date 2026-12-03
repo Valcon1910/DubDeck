@@ -117,6 +117,8 @@ export const raceTicks = (r: Race) => Math.max(0, (r.phase === "finished" ? r.fi
 /** Advances one step (1/60 s). */
 export function step(r: Race, byte: number) {
   r.tick++;
+  // The rope bridges sway with the race clock.
+  if (r.track.road) r.track.road.t = r.tick * DT;
   if (r.phase === "countdown") {
     if (r.tick >= COUNTDOWN) r.phase = "running";
     return;

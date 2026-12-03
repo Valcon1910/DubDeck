@@ -83,6 +83,8 @@ export interface World {
   more?(): boolean;
   /** How much of the world is in, 0..1 (1: all built, the scenery's models loaded). */
   progress?(): number;
+  /** Sun glare right now (0..1): washes the picture out. */
+  glare?(): number;
   dispose(): void;
 }
 
@@ -298,6 +300,7 @@ export const GROUND: Record<BiomeId, { flat: string; bank: string; low: string }
   alpine: { flat: "#8a8f7a", bank: "#6f6a60", low: "#4f6a3f" },
   space: { flat: "#6a6f8a", bank: "#3f4258", low: "#25273a" },
   baja: { flat: "#d9b27a", bank: "#b98a52", low: "#a07040" },
+  jungle: { flat: "#4f6b32", bank: "#3f5a28", low: "#33481f" },
 };
 
 /**

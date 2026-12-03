@@ -1153,6 +1153,8 @@ export class Game {
     const want = this.race.phase === "finished" ? 1 : this.race.phase === "countdown" || (running && this.race.tick - COUNTDOWN < 150) ? 0.45 : 0;
     this.cheer = want;
     this.world.update(sdt, this.cheer, this.camera);
+    // Sun shafts through the canopy dazzle for a moment.
+    if (this.world.glare) this.post.flash = this.world.glare() * 0.9;
     this.smoke.update(sdt);
     this.glow.update(sdt);
     this.skids.update();

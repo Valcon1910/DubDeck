@@ -10,7 +10,7 @@
 // the layout comes only from the track: hashes and road geometry, with
 // only + - * / sqrt and Math.floor / Math.imul.
 import { dcos, dsin, hash } from "./math.ts";
-import { GAP, landAt, MAT, roadDist, roadTerrain, TUN, WL, WR, type Road, type Sample, type Strip } from "./road.ts";
+import { BRIDGE, GAP, landAt, MAT, roadDist, roadTerrain, STILT, TUN, WL, WR, type Road, type Sample, type Strip } from "./road.ts";
 
 /** An object of a kit: its solid footprint (half sizes across a and deep b, centre shift cx/cz in its own frame), height, and room kept clear in front. */
 export interface KitDef {
@@ -148,6 +148,27 @@ export const KITS: Record<string, Record<string, KitDef>> = {
     balloon_a: { a: 6.2, b: 6.2, h: 19, solid: false, vista: true }, balloon_b: { a: 6.2, b: 6.2, h: 19, solid: false, vista: true },
     airship: { a: 5.1, b: 17, h: 12, solid: false, vista: true },
   },
+  jungle: {
+    // The giants (seen out to the fog): only their trunks are solid, not the buttress roots.
+    kapok_a: { a: 1.6, b: 1.6, h: 35, round: true, vista: true }, kapok_b: { a: 1.4, b: 1.4, h: 30, round: true, vista: true },
+    fig: { a: 1.8, b: 1.8, h: 22, round: true, vista: true },
+    canopy_a: { a: 0.6, b: 0.6, h: 18, round: true }, canopy_b: { a: 0.5, b: 0.5, h: 14, round: true }, canopy_c: { a: 0.55, b: 0.55, h: 16, round: true },
+    acai: { a: 1, b: 1, h: 14, round: true }, treefern: { a: 0.3, b: 0.3, h: 6, round: true }, bamboo: { a: 1.2, b: 1.2, h: 14, round: true },
+    // The undergrowth: drawn only (you plough through it).
+    banana: { a: 1.6, b: 1, h: 4, solid: false }, monstera: { a: 2.5, b: 2.5, h: 1.5, solid: false }, heliconia: { a: 0.9, b: 1.4, h: 2.4, solid: false },
+    bromeliad: { a: 1, b: 1, h: 0.8, solid: false }, ferns: { a: 2.5, b: 2, h: 0.6, solid: false }, flowers: { a: 1.5, b: 1.8, h: 0.8, solid: false },
+    mushrooms: { a: 1.3, b: 1.2, h: 0.9, solid: false }, curtain: { a: 6, b: 0.6, h: 15, solid: false },
+    log: { a: 7, b: 1.8, h: 1.6 }, boulder_a: { a: 2, b: 2, h: 2.2, round: true }, boulder_b: { a: 3.3, b: 3.3, h: 3.8, round: true },
+    // The track's own pieces (placed along it, see compose).
+    root_arch: { a: 14, b: 10, h: 5.5, solid: false }, bridge_post: { a: 0.35, b: 0.8, h: 4.2 }, bridge_deck: { a: 5.3, b: 1.3, h: 0.3, solid: false },
+    // The treetop colony: perched at the height of the raised road beside them (only the trunks are solid).
+    treehouse_a: { a: 1.2, b: 1.2, h: 21, round: true, vista: true }, treehouse_b: { a: 1.2, b: 1.2, h: 26, round: true, vista: true },
+    platform: { a: 1, b: 1, h: 19, round: true, vista: true }, skybridge: { a: 17, b: 1, h: 18, solid: false, vista: true },
+    stilts: { a: 4.3, b: 0.3, h: 1, solid: false }, lanterns: { a: 4.1, b: 0.2, h: 5.2, solid: false },
+    temple: { a: 11, b: 11, h: 26, front: 1.5, vista: true }, ruin_wall: { a: 7.2, b: 0.8, h: 5 }, stele: { a: 1, b: 0.6, h: 4.7 },
+    stand: { a: 15.6, b: 4.9, h: 8.6 },
+    chevron_r: { a: 1.2, b: 0.15, h: 2.9 }, chevron_l: { a: 1.2, b: 0.15, h: 2.9 },
+  },
 };
 
 const SPACE_AIR = ["rock_a", "rock_b", "rock_a", "satellite", "rock_c", "rock_a", "rock_b", "rock_a", "satellite", "rock_b", "rock_a", "rock_c", "rock_a", "rock_b", "satellite", "rock_a", "rock_b", "rock_a", "rock_c", "rock_a", "rock_b", "satellite", "rock_a", "freighter"];
@@ -192,6 +213,12 @@ const MIXES: Record<string, Partial<Record<Strip, Mix>>> = {
     cliff: { front: [], back: ["rock_b", "mesa", "rock_a", "rock_b", "cardon", "rock_a"], filler: ["rock_a", "shrubs", "saguaro_b", "agave", "rock_b"], setback: 3, wild: true, scatter: 8 },
     camp: { front: ["tent", "tent", "stand", "tent"], back: ["saguaro_a", "palapa", "rock_a", "cardon", "saguaro_c", "shrubs"], filler: ["saguaro_b", "agave", "shrubs", "rock_a"], kerb: ["tyres", "bales", "tyres", "bales", "fanpalm"], setback: 3, wild: true, scatter: 6 },
     park: { front: [], back: ["saguaro_a", "cardon", "rock_a", "saguaro_c", "shrubs"], filler: ["saguaro_b", "agave", "shrubs", "rock_a"], setback: 4, wild: true, scatter: 10 },
+  },
+  jungle: {
+    forest: { front: [], back: ["kapok_a", "canopy_a", "fig", "canopy_b", "bamboo", "kapok_b", "canopy_c", "acai", "canopy_a", "boulder_b", "log"], filler: ["canopy_b", "treefern", "banana", "acai", "canopy_c", "boulder_a", "monstera", "heliconia", "ferns", "treefern", "bamboo", "curtain"], kerb: ["monstera", "ferns", "heliconia", "bromeliad", "treefern", "banana", "flowers", "mushrooms", "ferns", "boulder_a"], setback: 3, wild: true, scatter: 20 },
+    cliff: { front: [], back: ["boulder_b", "kapok_b", "fig", "ruin_wall", "canopy_c", "boulder_b"], filler: ["boulder_a", "ferns", "treefern", "log", "canopy_b", "bromeliad"], kerb: ["ferns", "boulder_a", "bromeliad", "treefern", "mushrooms"], setback: 3, wild: true, scatter: 14 },
+    park: { front: [], back: ["temple", "ruin_wall", "kapok_a", "stele", "fig", "canopy_a", "ruin_wall"], filler: ["stele", "ferns", "monstera", "boulder_a", "canopy_b", "treefern"], kerb: ["stele", "heliconia", "ferns", "bromeliad", "flowers"], setback: 4, wild: true, scatter: 12 },
+    camp: { front: [], back: ["canopy_a", "banana", "kapok_b", "bamboo", "canopy_c"], filler: ["banana", "treefern", "ferns", "heliconia"], kerb: ["lanterns", "heliconia", "monstera", "flowers", "lanterns", "banana"], setback: 3, wild: true, scatter: 8 },
   },
   sky: {
     village: { front: ["cottage_a", "cottage_b", "keep", "cottage_c", "temple", "gatehouse", "cottage_a", "windmill", "wizard", "cottage_b"], back: ["cottage_a", "cottage_b", "cottage_c", "oak", "blossom", "cottage_a", "windmill", "cottage_b", "gazebo", "oak"], filler: ["lantern", "cypress", "flowers", "blossom", "statue", "oak"], kerb: ["lantern", "cypress", "flowers", "lantern", "statue"], setback: 4, wild: true, scatter: 6, air: SKY_AIR },
@@ -346,6 +373,51 @@ export function compose(road: Road): Composed | null {
     const [x, z] = at(p, side * off, shift ?? 0);
     // Faces the road.
     put(o, x, z, p.dz * side, -p.dx * side, hash(i, side, 90), 1, 0);
+  }
+
+  // ── The track's own pieces: giant roots over the humps, bridge anchors, stilts and treetop colonies ──
+  if (kit.root_arch) {
+    for (const r of road.roots) {
+      const p = main[r.i], q = main[r.i + 2], e = main[r.i + 4] ?? q;
+      placed.push({ o: "root_arch", x: q.x, y: (p.y + e.y) / 2, z: q.z, fx: p.dx, fz: p.dz, v: hash(r.i, 3, 300) });
+      occ.box(q.x, q.z, p.dx, p.dz, 14, 10, 0, true, true);
+    }
+  }
+  if (kit.bridge_post) {
+    for (const b of road.bridges) {
+      const pts = road.strands[b.strand].pts;
+      for (const [p, way] of [[pts[b.i0], -1], [pts[b.i1], 1]] as const) {
+        for (const side of [-1, 1]) {
+          const [x, z] = at(p, side * (p.hw + 0.9), way * 0.6);
+          // Its rope ties off away from the bridge (the post's -x).
+          const fx = way < 0 ? -p.dz : p.dz, fz = way < 0 ? p.dx : -p.dx;
+          placed.push({ o: "bridge_post", x, y: p.y - 0.1, z, fx, fz, v: hash(b.i0, side, 301) });
+          occ.box(x, z, fx, fz, 1, 1, 0, true, true);
+        }
+      }
+    }
+  }
+  if (kit.stilts) {
+    const COLONY = ["treehouse_a", "platform", "treehouse_b", "skybridge", "platform", "treehouse_a"];
+    road.strands.forEach((st, si) => {
+      let lastStilt = -1e9, lastHouse = -1e9, n = 0;
+      for (const p of st.pts) {
+        if (!(p.flags & STILT)) continue;
+        if (!(p.flags & BRIDGE) && p.s - lastStilt >= 10) {
+          placed.push({ o: "stilts", x: p.x, y: p.y, z: p.z, fx: p.dx, fz: p.dz, v: hash(si, Math.floor(p.s), 302) });
+          lastStilt = p.s;
+        }
+        if (p.s - lastHouse < 30) continue;
+        n++;
+        const side = n % 2 ? 1 : -1, o = COLONY[n % COLONY.length];
+        const deck = o === "platform" ? 3.6 : o === "skybridge" ? 4 : 5;
+        const [x, z] = at(p, side * (p.hw + deck + 0.4), 0);
+        if (roadDist(road, x, z, deck + 2) < deck - 0.5 || !occ.box(x, z, p.dz * side, -p.dx * side, deck, deck, 0, true)) continue;
+        // Its deck level with the road, facing it.
+        placed.push({ o, x, y: p.y - 0.02, z, fx: p.dz * side, fz: -p.dx * side, v: hash(si, n, 303) });
+        lastHouse = p.s;
+      }
+    });
   }
 
   if (dress.auto === false) {

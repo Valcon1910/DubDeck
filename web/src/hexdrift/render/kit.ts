@@ -8,14 +8,15 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { compose, type Composed, type Placed } from "../sim/kit.ts";
-import { roadDist, roadTerrain, type Road } from "../sim/road.ts";
+import { roadDist, roadTerrain, swayRoll, SWAY_PIV, type Road } from "../sim/road.ts";
 import miamiUrl from "../kit/miami.glb?url";
 import alpineUrl from "../kit/alpine.glb?url";
 import bajaUrl from "../kit/baja.glb?url";
 import skyUrl from "../kit/sky.glb?url";
 import spaceUrl from "../kit/space.glb?url";
+import jungleUrl from "../kit/jungle.glb?url";
 
-const URLS: Record<string, string> = { miami: miamiUrl, alpine: alpineUrl, baja: bajaUrl, sky: skyUrl, space: spaceUrl };
+const URLS: Record<string, string> = { miami: miamiUrl, alpine: alpineUrl, baja: bajaUrl, sky: skyUrl, space: spaceUrl, jungle: jungleUrl };
 
 /** Material kinds (from the Blender material name). */
 const PLAIN = 0, GLASS = 1, NEON = 2, LAMP = 3, SCREEN = 4, CAR_GLASS = 5, FACADE = 6, BLINK = 7, ARROW = 8, ARROW_L = 9;
@@ -400,6 +401,37 @@ export function buildKit(group: THREE.Group, road: Road, night: boolean, sky: TH
       sets.push({ near, far, block, mats: M, xz: XZ, big, core, r: g.r, boats: BOATS[o] ? list : undefined });
     }
     const boatSets = sets.filter((s) => s.boats);
+
+    // ── Rope bridges: a stretch of plank deck per road step, rolled and swung with the race's clock ──
+    const deckGeo = kit.get("bridge_deck");
+    const decks: { x: number; y: number; z: number; yaw: number; pitch: number; len: number; hw: number; rx: number; rz: number; amp: number; u: number; ph: number }[] = [];
+    if (deckGeo) for (const b of road.bridges) {
+      const pts = road.strands[b.strand].pts;
+      for (let i = b.i0; i < b.i1; i++) {
+        const a = pts[i], c = pts[i + 1], sw = a.sway ?? [0, 0, 0];
+        const dx = c.x - a.x, dz = c.z - a.z, len = Math.hypot(dx, dz) || 1;
+        decks.push({
+          x: (a.x + c.x) / 2, y: (a.y + c.y) / 2, z: (a.z + c.z) / 2, yaw: Math.atan2(dx, dz), pitch: -Math.atan2(c.y - a.y, len), len, hw: (a.hw + c.hw) / 2,
+          rx: -dz / len, rz: dx / len, amp: sw[0], u: (sw[1] + (c.sway ? c.sway[1] : 1)) / 2, ph: sw[2],
+        });
+      }
+    }
+    const deckMesh = decks.length ? new THREE.InstancedMesh(deckGeo!.near, mat, decks.length) : null;
+    if (deckMesh) {
+      deckMesh.frustumCulled = false; deckMesh.receiveShadow = true; deckMesh.castShadow = true;
+      deckMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      group.add(deckMesh);
+    }
+    const ds = new THREE.Vector3();
+    const sway = () => {
+      decks.forEach((d, i) => {
+        const r = swayRoll(d.amp, d.u, d.ph, road.t), sh = SWAY_PIV * r;
+        // The model's +x is the road's left: rolling the right edge up turns it the other way.
+        e.set(d.pitch, d.yaw, -r, "YXZ");
+        m4.compose(v.set(d.x + d.rx * sh, d.y, d.z + d.rz * sh), q.setFromEuler(e), ds.set(d.hw / 5, 1, d.len / 2.5)).toArray(deckMesh!.instanceMatrix.array, i * 16);
+      });
+      deckMesh!.instanceMatrix.needsUpdate = true;
+    };
     // Each boat's circle: the widest that stays on deep water.
     const sea = road.land.sea ?? 0;
     const radius = new Map<Placed, number>();
@@ -530,6 +562,7 @@ export function buildKit(group: THREE.Group, road: Road, night: boolean, sky: TH
       clock += dt;
       wait -= dt;
       if (boatSets.length) sail(clock);
+      if (deckMesh) sway();
       if (wait <= 0 || Math.hypot(cam.position.x - cx.x, cam.position.z - cx.z) > 25) { pick(cam); wait = 0.12; }
       else for (const s of boatSets) fill(s, cam.position.x, cam.position.z, view.ux, view.uz);
       if (heli) {
