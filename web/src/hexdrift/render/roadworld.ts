@@ -9,6 +9,7 @@ import { terrainAt } from "../sim/terrain.ts";
 import { buildLoops, buildParts, buildPipes } from "./parts.ts";
 import { BOOST, BRIDGE, FLUSH, GAP, LOOPJ, landAt, MAT, roadDist, STILT, TUN, WALL_H, WALL_T, WL, WR, THICK, type Road, type Sample } from "../sim/road.ts";
 import { canopyFx } from "./jungle.ts";
+import { ROAD_LAMP_GLSL, roadLamps } from "./headlights.ts";
 import type { Biome, BiomeId } from "../maps.ts";
 import { buildProps } from "./props.ts";
 import { buildKit } from "./kit.ts";
@@ -621,13 +622,15 @@ function roadSurface(group: THREE.Group, road: Road, L: Look, geos: THREE.Buffer
       uNoise: { value: noiseTex() }, uTime: time, uWet: { value: L.wet },
       uAsphalt: C(L.asphalt), uLine: C(L.line), uCentre: C(L.centre), uCurbA: C(L.curbA), uCurbB: C(L.curbB),
       uDirt: C(L.dirt), uSand: C(L.sand), uMetal: C(L.metal), uBoost: C("#2ee6ff"), uAccent: C(L.centre),
+     ...roadLamps,
     });
     s.vertexShader = s.vertexShader
-      .replace("#include <common>", "#include <common>\nattribute vec4 aRoad;\nattribute vec4 aMark;\nvarying vec4 vRoad;\nvarying vec4 vMark;\nvarying vec3 vWp;")
-      .replace("#include <project_vertex>", "#include <project_vertex>\nvRoad = aRoad; vMark = aMark; vWp = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+      .replace("#include <common>", "#include <common>\nattribute vec4 aRoad;\nattribute vec4 aMark;\nvarying vec4 vRoad;\nvarying vec4 vMark;\nvarying vec3 vWp;\nvarying vec3 vWn;")
+      .replace("#include <project_vertex>", "#include <project_vertex>\nvRoad = aRoad; vMark = aMark; vWp = (modelMatrix * vec4(transformed, 1.0)).xyz; vWn = normalize(mat3(modelMatrix) * objectNormal);");
     s.fragmentShader = s.fragmentShader
       .replace("#include <common>", `#include <common>
-        varying vec4 vRoad; varying vec4 vMark; varying vec3 vWp;
+        varying vec4 vRoad; varying vec4 vMark; varying vec3 vWp; varying vec3 vWn;
+        ${ROAD_LAMP_GLSL}
         uniform sampler2D uNoise; uniform float uTime; uniform float uWet;
         uniform vec3 uAsphalt, uLine, uCentre, uCurbA, uCurbB, uDirt, uSand, uMetal, uBoost, uAccent;
         float band(float x, float a, float b, float aa) { return smoothstep(a - aa, a + aa, x) - smoothstep(b - aa, b + aa, x); }`)
@@ -729,7 +732,10 @@ function roadSurface(group: THREE.Group, road: Road, L: Look, geos: THREE.Buffer
         roughnessFactor = mix(roughnessFactor, 0.12, wetK);
         roughnessFactor = mix(roughnessFactor, 0.55, hxPaint * 0.5);`)
       .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
-        totalEmissiveRadiance += uBoost * hxBoost * 1.4 + uLine * hxGlow * 0.9;`);
+        totalEmissiveRadiance += uBoost * hxBoost * 1.4 + uLine * hxGlow * 0.9;`)
+      .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>
+        // The player's headlights on the road (paint lines bounce more back).
+        reflectedLight.directDiffuse += diffuseColor.rgb * roadLampLight(vWp, normalize(vWn)) * (1.0 + hxPaint * 0.3);`);
   };
   mats.push(m);
   const mesh = new THREE.Mesh(g, m);
