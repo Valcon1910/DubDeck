@@ -36,7 +36,7 @@ export interface CarModel {
   /** 0: everything; 1: no small parts (add-ons, brakes, numbers); 2: also plain wheels and no shadow. */
   setDetail(level: 0 | 1 | 2): void;
   /** Headlights: 0 off (by day) to 1 full (at night, in tunnels); `facing` -1 (away from the camera) to 1 (head on). Ghosts have none. */
-  setLights(k: number, facing?: number): void;
+  setLights(k: number, facing?: number, own?: boolean): void;
   dispose(): void;
 }
 
@@ -1199,7 +1199,7 @@ export function buildCar(opts: CarOptions = {}): CarModel {
   let steerAngle = 0, braking = false;
   return {
     root,
-    setLights(k, facing) { lights?.set(k, facing); },
+    setLights(k, facing, own) { lights?.set(k, facing, own); },
     update(speed, steer, dt, brake = false) {
       steerAngle += (-steer * 0.45 - steerAngle) * Math.min(1, dt * 12);
       for (const w of wheelList) {

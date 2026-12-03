@@ -3,10 +3,9 @@
 // halogen on the old cars, cool xenon and LED on the new ones, a wide bar on
 // the truck, selective yellow on the Le Mans car. What you see is all cheap
 // fakes (no real lights, so nothing to recompile and nothing extra per pixel
-// on phones): a small glow on each lens (seen from in front) and a dim lobe
-// of light on the road ahead of each lamp.
+// on phones): a small glow on each lens (seen from in front), and the
+// player's beams lighting the road surface itself (see roadLamps).
 import * as THREE from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 export type LampKind = "halogen" | "xenon" | "led" | "bar" | "yellow" | "rally";
 type V = [number, number, number];
@@ -53,29 +52,54 @@ function flare(): THREE.Texture {
   return flareTex;
 }
 
-const poolVert = `
-  varying vec2 vUv;
-  void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
-// One lamp's light on the road: a narrow, soft lobe that widens and fades
-// ahead, faintest right at the bumper. Kept dim on purpose: it's a hint of
-// light in the dark, not a spotlight (bloom would blow anything brighter out).
-const poolFrag = `
-  uniform vec3 uCol; uniform float uK; uniform float uSpread;
-  varying vec2 vUv;
-  void main() {
-    float v = vUv.y, u = (vUv.x - 0.5) * 2.0;
-    float w = (0.15 + 0.85 * v) * uSpread;
-    float side = exp(-pow(u / w, 2.0) * 3.0);
-    // Brightest some way ahead (where the beams reach the road), not at the bumper.
-    float len = smoothstep(0.04, 0.4, v) * pow(1.0 - v, 1.3);
-    float a = uK * side * len * 0.22;
-    gl_FragColor = vec4(uCol * a, 1.0);
+/**
+ * The light on the road, done properly: the road shader lights itself from
+ * the player's lamps (a low-beam cone per lamp with a sharp top cutoff and
+ * distance falloff), so the pool follows the road's real shape instead of a
+ * flat sheet floating over it. Shared uniforms; only the player's car feeds them.
+ */
+export const roadLamps = {
+  uLampP: { value: [new THREE.Vector3(), new THREE.Vector3()] },
+  uLampF: { value: [new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, 1)] },
+  uLampU: { value: new THREE.Vector3(0, 1, 0) },
+  uLampC: { value: new THREE.Color(0, 0, 0) },
+  uLampW: { value: 1 },
+};
+
+/** GLSL: declare in the fragment head; then `roadLampLight(vWp, worldNormal)` gives the light (rgb) at a point. */
+export const ROAD_LAMP_GLSL = /* glsl */ `
+  uniform vec3 uLampP[2]; uniform vec3 uLampF[2]; uniform vec3 uLampU; uniform vec3 uLampC; uniform float uLampW;
+  vec3 roadLampLight(vec3 wp, vec3 wn) {
+    if (uLampC.r + uLampC.g + uLampC.b < 0.001) return vec3(0.0);
+    float sum = 0.0;
+    for (int i = 0; i < 2; i++) {
+      vec3 d = wp - uLampP[i];
+      float dist = length(d);
+      vec3 L = d / max(dist, 0.001);
+      vec3 F = uLampF[i];
+      vec3 R = normalize(cross(F, uLampU));
+      vec3 U = cross(R, F);
+      float fz = dot(L, F);
+      if (fz <= 0.05) continue;
+      float ah = atan(dot(L, R), fz);          // across
+      float av = atan(dot(L, U), fz);          // up/down
+      // Low beam: wide across, aimed a little down, hard cut just above level.
+      float across = exp(-pow(ah / (0.5 * uLampW), 2.0));
+      float hot = exp(-pow(ah / (0.16 * uLampW), 2.0)) * exp(-pow((av + 0.035) / 0.03, 2.0));
+      float vert = (1.0 - smoothstep(-0.012, 0.004, av)) * smoothstep(-0.35, -0.06, av);
+      float beam = across * vert * (0.7 + 0.7 * hot);
+      // Grazing light on a road would need real lamp power: soften the angle
+      // term and fall off smoothly, fading out at the beam's reach.
+      float ndl = sqrt(max(dot(wn, -L), 0.0));
+      sum += beam * ndl * 10.0 / (1.0 + pow(dist / 16.0, 2.0)) * smoothstep(1.2, 4.0, dist);
+    }
+    return uLampC * sum;
   }`;
 
 export interface Headlights {
   group: THREE.Group;
   /** 0: off (nothing drawn) to 1: full. `facing`: how much the car faces the camera (-1 away, 1 head on), for the lens flares. */
-  set(k: number, facing?: number): void;
+  set(k: number, facing?: number, own?: boolean): void;
   dispose(): void;
 }
 
@@ -105,48 +129,34 @@ export function buildHeadlights(body: string, extra?: { at: V[]; kind: LampKind 
     group.add(s);
   }
 
-  // The light on the road: a lobe ahead of each lamp (and one for roof lamps), all in one mesh.
-  const pm = new THREE.ShaderMaterial({
-    uniforms: { uCol: { value: col }, uK: { value: 0 }, uSpread: { value: 1 } }, vertexShader: poolVert, fragmentShader: poolFrag,
-    blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-  });
-  disposables.push(pm);
-  const lobes: THREE.BufferGeometry[] = [];
-  const lobe = (x: number, z: number, reach: number, width: number) => {
-    const g = new THREE.PlaneGeometry(width, reach);
-    g.rotateX(-Math.PI / 2);
-    g.translate(x, 0.07, z + reach / 2);
-    // PlaneGeometry's v runs along -z after the turn: flip so v grows away from the car.
-    const uv = g.attributes.uv!;
-    for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i));
-    lobes.push(g);
-  };
   const lampX = def.at.map((p) => p[0]);
-  // Lamps close together (the bar, a single-seater) light one lobe.
-  const lx = def.kind === "bar" || Math.abs(lampX[0]! - lampX[1]!) < 0.5 ? [0] : lampX.map((x) => x * 1.3);
-  for (const x of lx) lobe(x, def.at[0]![2] + 0.4, K.reach * 1.4, 8 * K.spread * (lx.length === 1 ? 1.5 : 1));
-  if (extra) lobe(0, extra.at[0]![2], KINDS[extra.kind].reach * 1.2, 9 * KINDS[extra.kind].spread);
-  const pg = mergeGeometries(lobes)!;
-  for (const g of lobes) g.dispose();
-  disposables.push(pg);
-  const pool = new THREE.Mesh(pg, pm);
-  pool.renderOrder = 2;
-  pool.name = "pool";
-  group.add(pool);
-
+  const lx = def.kind === "bar" || Math.abs(lampX[0]! - lampX[1]!) < 0.5 ? [0] : lampX;
+  const lampY = def.at[0]![1], lampZ = def.at[0]![2] + 0.1;
   const flareMats = [...new Set(lenses.map((l) => l[2]))];
   let cur = -1, curF = 9;
   return {
     group,
-    set(k, facing = 1) {
+    set(k, facing = 1, own = false) {
+      if (own) {
+        // Feed the road's lighting with where the lamps are and where they point.
+        group.updateWorldMatrix(true, false);
+        const mw = group.matrixWorld;
+        const fw = new THREE.Vector3(0, -0.02, 1).transformDirection(mw);
+        roadLamps.uLampU.value.set(0, 1, 0).transformDirection(mw);
+        const xs = lx.length === 1 ? [-0.25, 0.25] : lx;
+        for (let i = 0; i < 2; i++) {
+          roadLamps.uLampP.value[i]!.set(xs[i]!, lampY, lampZ).applyMatrix4(mw);
+          roadLamps.uLampF.value[i]!.copy(fw);
+        }
+        roadLamps.uLampC.value.copy(col).multiplyScalar(K.power * k * (extra ? 1.25 : 1) * (K.reach / 30));
+        roadLamps.uLampW.value = K.spread;
+      }
       // Lenses only glow towards the camera (from behind the body hides them).
       const f = Math.max(0, Math.min(1, (facing + 0.15) / 0.5));
       if (Math.abs(k - cur) < 0.004 && Math.abs(f - curF) < 0.02) return;
       cur = k; curF = f;
       group.visible = k > 0.01;
-      const p = K.power * k;
       for (const m of flareMats) { m.opacity = Math.min(1, k) * f * 0.7; m.visible = f > 0.01; }
-      pm.uniforms.uK!.value = p;
     },
     dispose() { for (const d of disposables) d.dispose(); },
   };
