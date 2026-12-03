@@ -12,6 +12,33 @@ export const DEFAULT_BOT: BotTuning = { look: 4, corner: 15, gain: 2.4 };
 export function botInput(r: Race, at: { i: number }, tune: BotTuning = DEFAULT_BOT) {
   const { car, track } = r;
   const line = track.line;
+  // Follow progress along the line (search a little behind and ahead; circuits go round).
+  const round = !!track.road?.lapLen, N = line.length;
+  const pt = (i: number) => line[round ? ((i % N) + N) % N : i];
+  let best = at.i, bd = Infinity;
+  for (let i = round ? at.i - 4 : Math.max(0, at.i - 4); i < (round ? at.i + 24 : Math.min(N, at.i + 24)); i++) {
+    const p = pt(i);
+    const d = (p.x - car.x) ** 2 + (p.z - car.z) ** 2 + ((p.y - car.y) * 0.3) ** 2;
+    if (d < bd) { bd = d; best = round ? ((i % N) + N) % N : i; }
+  }
+  // Lost (after a respawn): look along the whole line.
+  if (bd > 400) {
+    // Ahead first (after a wall ride or a long jump it has only moved on),
+    // then anywhere.
+    for (let i = at.i; i < line.length; i++) {
+      const p = line[i];
+      const d = (p.x - car.x) ** 2 + (p.z - car.z) ** 2 + ((p.y - car.y) * 0.3) ** 2;
+      if (d < bd) { bd = d; best = i; }
+    }
+  }
+  if (bd > 400) {
+    for (let i = 0; i < line.length; i++) {
+      const p = line[i];
+      const d = (p.x - car.x) ** 2 + (p.z - car.z) ** 2 + ((p.y - car.y) * 0.3) ** 2;
+      if (d < bd) { bd = d; best = i; }
+    }
+  }
+  at.i = best;
   // Loops: flat out, kept to the middle.
   if (car.loop >= 0) return pack({ steer: clamp(-car.ll * 0.3, -1, 1), gas: true, brake: false, drift: false, respawn: false });
   // Wall rides: up onto the wall before the road runs out, ride it over the
@@ -34,7 +61,7 @@ export function botInput(r: Race, at: { i: number }, tune: BotTuning = DEFAULT_B
     const aim = pipeTop(P, u + ve * 0.25) * P.R > 2 ? P.hw + 3 : P.hw - 2.5;
     const want = clamp((aim - o) * 1.5, -12, 12);
     const e = ve > 10 ? ve : 10;
-    return pack({ steer: clamp(P.w * (want - vo) / e * 8, -1, 1), gas: true, brake: false, drift: false, respawn: false });
+    return pack({ steer: clamp(P.w * (want - vo) / e * 8, -1, 1), gas: ve < 52, brake: ve > 52 + 4, drift: false, respawn: false });
   }
   for (const L of track.road?.loops ?? []) {
     const along = (car.x - L.x) * L.fx + (car.z - L.z) * L.fz, lat = (car.x - L.x) * L.rx + (car.z - L.z) * L.rz;
@@ -48,24 +75,6 @@ export function botInput(r: Race, at: { i: number }, tune: BotTuning = DEFAULT_B
       return pack({ steer: clamp(-cross * 2.4, -1, 1), gas: true, brake: false, drift: false, respawn: false });
     }
   }
-  // Follow progress along the line (search a little behind and ahead; circuits go round).
-  const round = !!track.road?.lapLen, N = line.length;
-  const pt = (i: number) => line[round ? ((i % N) + N) % N : i];
-  let best = at.i, bd = Infinity;
-  for (let i = round ? at.i - 4 : Math.max(0, at.i - 4); i < (round ? at.i + 24 : Math.min(N, at.i + 24)); i++) {
-    const p = pt(i);
-    const d = (p.x - car.x) ** 2 + (p.z - car.z) ** 2 + ((p.y - car.y) * 0.3) ** 2;
-    if (d < bd) { bd = d; best = round ? ((i % N) + N) % N : i; }
-  }
-  // Lost (after a respawn): look along the whole line.
-  if (bd > 400) {
-    for (let i = 0; i < line.length; i++) {
-      const p = line[i];
-      const d = (p.x - car.x) ** 2 + (p.z - car.z) ** 2 + ((p.y - car.y) * 0.3) ** 2;
-      if (d < bd) { bd = d; best = i; }
-    }
-  }
-  at.i = best;
   const sp = Math.abs(car.speed);
   const look = best + Math.round(tune.look + sp / 12);
   const t = round ? pt(look) : line[Math.min(N - 1, look)];
