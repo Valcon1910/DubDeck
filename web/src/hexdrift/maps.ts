@@ -140,12 +140,12 @@ export const ALL_MAPS: MapDef[] = [
     road: {
       land: { kind: "void", seed: 1, base: 0, amp: 0, scale: 100, fall: 20, shoulder: 0.2 },
       start: [0, 0, 100, 0], bank: 6, grav: 0.55,
-      route: "H4.5 Mmetal S50 B S160 C R120/20 S40 L90/18 S50 U8 S80 R180/16 S20 B S60 B S150 J5 S25 G150/-6 S160 C L90/16 R90/16 @a S50 D8 S70 L135/18 S40 R45/30 @b S20 B S60 B S150 J5 S25 G125/-4 S160 C U10 S80 R180/15 S50 L60/20 S20 B S60 B S150 J5 S20 G155/-8 S160 C R90/18 L90/18 S40 B S60 QR230/180 S40 L120/16 D6 S30 B S60 B S150 J6 S25 G165/-5 S160 C L90/18 S60 B S160 F",
+      route: "H4.5 Mmetal S50 B S160 C R120/20 S40 L90/18 S50 U8 S80 R180/16 S20 B S60 B S150 J5 S25 G150/-6 S160 C L90/16 R90/16 @a S50 D8 S70 L135/18 S40 R45/30 @b S20 B S60 B S150 J5 S25 G125/-4 S160 C U10 S80 R180/15 S50 L60/20 S20 B S60 B S150 J5 S20 G155/-8 S160 C R90/18 L90/18 S40 B S60 QR230/180 S40 L120/16 D6 S30 B S60 B S150 J6 S25 G165/-5 S160 C L90/18 S60 B S80 C D24 R360/46 D20 R360/32 B S160 F",
       alts: [{ from: "a", to: "b", via: [[0.5, 6]], hw: 3.5 }],
-      dress: { kit: "space", zones: [[0, 320, "village", "village"], [320, 1100, "park", "cliff"], [1100, 1900, "cliff", "park"], [1900, 2900, "park", "cliff"], [2900, 3800, "village", "village"]],
+      dress: { kit: "space", zones: [[0, 320, "village", "village"], [320, 1100, "park", "cliff"], [1100, 1900, "cliff", "park"], [1900, 2900, "park", "cliff"], [2900, 3800, "village", "village"], [3800, 4513, "cliff", "cliff"]],
         set: [["stand", 25, -1, 3], ["stand", 25, 1, 3], ["spire", 150, -1, 10], ["ring", 900, 1, 160], ["ring", 2300, -1, 200], ["spire", 3150, 1, 10]] },
     },
-    medals: { vortex: 5831, gold: 6374, silver: 7336, bronze: 9021 }, since: 9,
+    medals: { vortex: 6288, gold: 6871, silver: 7908, bronze: 9723 }, since: 9,
   },
   {
     id: "jungle-vertigo", name: "Jungle Vertigo", biome: "jungle", difficulty: "Expert",
