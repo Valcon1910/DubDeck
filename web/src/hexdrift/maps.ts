@@ -170,7 +170,9 @@ export const ALL_MAPS: MapDef[] = [
       dress: { kit: "jungle", zones: [[0, 1709, "cliff", "cliff"], [2219, 2600, "forest", "forest"], [2600, 3200, "forest", "camp"], [3200, 3971, "forest", "forest"]],
         set: [["temple", 3300, 1, 22]],
         // The temple the stone sits on, right behind the start.
-        objs: [["temple", 0, -52, 0, 0]],
+        objs: [["temple", 0, -64, 0, 0]],
+        // The stone's way down to the road: nothing standing in it.
+        keep: [[0, -12, 12], [0, -30, 13], [0, -48, 12]],
         // Through the camps the stone flattens anything you leave standing; rocks to dodge.
         onRoad: [["smash_crates", 130, -3.5, true], ["smash_hut", 285, 3, true], ["smash_hut", 300, -3.5, true], ["boulder_a", 610, 4, false], ["boulder_a", 640, -4, false],
           ["smash_fence", 805, 0, true], ["boulder_a", 950, -4, false], ["smash_hut", 1010, 3.5, true], ["smash_crates", 1015, -3, true], ["smash_crates", 1260, 2.5, true],

@@ -28,6 +28,7 @@ import { DEFAULT_LOOK, itemOf, type Item, type Look } from "./garage.ts";
 import { FinishFx, Trail, trailDef, type FinishKind } from "./render/fx.ts";
 import { play, preloadSounds } from "./ui/sound.ts";
 import { RaceAudio, type Surface } from "./ui/raceaudio.ts";
+import { Chase, FALLS_CUT, START_CUT } from "./render/chase.ts";
 
 export interface HudRefs {
   time: HTMLElement | null;
@@ -45,6 +46,8 @@ export interface GameEvents {
   onIntro?(stage: IntroStage): void;
   /** The map's card picture (a small JPEG data URL), when one was asked for. */
   onPicture?(jpeg: string): void;
+  /** Caught by the boulder: the run is over (solo restarts on its own a moment later). */
+  onCrushed?(): void;
 }
 
 export type IntroStage = "fly" | "car" | "done";
@@ -53,6 +56,7 @@ export type IntroStage = "fly" | "car" | "done";
 // swing into the chase camera. Nothing is simulated meanwhile, so it can't
 // affect the run; any key or tap skips it.
 const FLY = 3.2, REVEAL = 1.7, BLEND = 0.9;
+const ease3 = (u: number) => { const t = Math.max(0, Math.min(1, u)); return t * t * (3 - 2 * t); };
 
 const CAMS = [
   { dist: 9.5, height: 3.6, look: 1.3, fov: 68 },
@@ -190,6 +194,26 @@ export class Game {
   private splitClass = "";
   private splitUntil = 0;
   private introT = -1;
+  /** A boulder chase: the stone, and its cutscenes (seconds in, or -1). */
+  private chase: Chase | null = null;
+  private cutT = -1;
+  private cutDone = false;
+  private fallsT = -1;
+  private fallsDone = false;
+  private crushT = -1;
+  /** The stone's clock in steps after the go (keeps rolling after a crush). */
+  private chaseK = -1;
+  private cutPos = new THREE.Vector3();
+  private keepPos = new THREE.Vector3();
+  private tmpV2 = new THREE.Vector3();
+  private tmpV3 = new THREE.Vector3();
+  private keepLook = new THREE.Vector3();
+  private wantRestart = false;
+  /** How close the stone is: a meter and red at the screen's edges. */
+  private stoneEl: HTMLDivElement | null = null;
+  private dangerEl: HTMLDivElement | null = null;
+  private stoneShown = "";
+  private cutLook = new THREE.Vector3();
   /** Take the card picture on a good frame (part way through the flyover). */
   wantPicture = false;
   private born = performance.now();
@@ -197,6 +221,8 @@ export class Game {
   private introStage: IntroStage = "done";
   private route: THREE.Vector3[] = [];
   private skip = (e: Event) => {
+    // The boulder's cutscene can be skipped too (not in a party: everyone waits the same time).
+    if (this.cutT >= 0 && this.cutT < START_CUT - 1 && !this.onNet && !this.paused && !(e instanceof KeyboardEvent && (e.repeat || e.key === "Escape"))) { this.cutT = START_CUT - 1; return; }
     if (this.introT < 0 || this.paused) return;
     if (e instanceof KeyboardEvent && (e.repeat || e.key === "Escape")) return;
     if (this.introT < FLY + REVEAL) this.introT = FLY + REVEAL;
@@ -257,6 +283,11 @@ export class Game {
     this.world = buildWorld(track, E?.biome ?? biome, map.biome, L, true);
     this.scene.add(this.world.group);
     this.shadeWorld();
+    if (track.road?.chase) {
+      this.chase = new Chase(track, this.scene);
+      window.addEventListener("keydown", this.skip);
+      window.addEventListener("pointerdown", this.skip);
+    }
     this.car = buildCar({ look, mapAccent: biome.accent, env: biome });
     this.night = (L ? L.night : map.biome === "city") ? 1 : 0;
     // The race waits for the car's real body and wheels too.
@@ -275,6 +306,14 @@ export class Game {
     this.flash = document.createElement("div");
     this.flash.className = "hx-flash";
     host.append(this.flash);
+    if (this.chase) {
+      this.dangerEl = document.createElement("div");
+      this.dangerEl.className = "hx-danger";
+      this.stoneEl = document.createElement("div");
+      this.stoneEl.className = "hx-stone";
+      this.stoneEl.innerHTML = '<span class="hx-stone-k">BOULDER</span><span class="hx-stone-bar"><i></i></span><b>–</b>';
+      host.append(this.dangerEl, this.stoneEl);
+    }
     this.water = document.createElement("div");
     this.water.className = "hx-water";
     host.append(this.water);
@@ -368,8 +407,10 @@ export class Game {
     this.introT = -1;
     this.camInit = false;
     this.setIntroStage("done");
-    window.removeEventListener("keydown", this.skip);
-    window.removeEventListener("pointerdown", this.skip);
+    if (!this.chase) {
+      window.removeEventListener("keydown", this.skip);
+      window.removeEventListener("pointerdown", this.skip);
+    }
   }
 
   private setIntroStage(s: IntroStage) {
@@ -639,6 +680,7 @@ export class Game {
    */
   restore(inputs: Uint8Array) {
     this.endIntro();
+    this.cutDone = true;
     this.restart();
     while (this.race.phase === "countdown") this.tick(0);
     for (const b of inputs) { this.tick(b); if (this.race.phase !== "running") break; }
@@ -722,6 +764,11 @@ export class Game {
     this.coast = null; this.slow = 1; this.shake = 0; this.cheer = 0;
     this.ev = { hit: 0, land: 0, cp: 0, boost: false, splash: false };
     this.prevBoost = 0;
+    // The stone: the first time it falls off the temple; after that it's already waiting on the road.
+    this.wantRestart = false;
+    this.cutT = -1; this.fallsT = -1; this.fallsDone = false; this.crushT = -1; this.chaseK = -1;
+    this.chase?.reset(this.cutDone);
+    this.car.root.scale.set(1, 1, 1);
     this.flash.classList.remove("on");
     this.prev = this.cur = snap(this.race);
     this.camYaw = this.race.car.yaw;
@@ -747,16 +794,27 @@ export class Game {
     this.frameMs += ((dt * 1000) - this.frameMs) * 0.05;
     this.controls.pollPad();
     if (this.loading) { this.loadStep(); return; }
+    if (this.wantRestart) { this.wantRestart = false; this.restart(); }
 
     if (!this.paused && this.introT >= 0) {
       if (this.introT === 0) this.setIntroStage("fly");
       this.introT += dt;
       if (this.introT >= FLY && this.introStage === "fly") this.setIntroStage("car");
       if (this.introT >= FLY + REVEAL + BLEND) this.endIntro();
+    } else if (!this.paused && this.cutT >= 0) {
+      // The boulder cutscene, between "2" and "1": the countdown waits (the race can't tell).
+      this.cutT += dt;
+      this.chase!.cutStone(this.cutT);
+      if (this.cutT >= START_CUT) { this.cutT = -1; this.acc = 0; }
     } else if (!this.paused) {
       this.acc += dt;
       let n = 0;
       while (this.acc >= 1 / HZ && n < 6) {
+        // "2" ends: the stone cracks off the temple.
+        if (this.chase && !this.cutDone && this.race.phase === "countdown" && this.race.tick === COUNTDOWN - HZ) {
+          this.cutDone = true; this.cutT = 0; this.chase.rearm(); this.acc = 0;
+          break;
+        }
         this.acc -= 1 / HZ;
         n++;
         this.tick(this.input());
@@ -945,6 +1003,11 @@ export class Game {
       this.camLook.set(x, y + 1 - 0.2 * e, z);
     }
 
+    // The cutscenes bend this frame's view only: the chase camera carries on smoothing underneath.
+    const cut = this.cutT >= 0 || this.fallsT >= 0;
+    if (cut) { this.keepPos.copy(this.camPos); this.keepLook.copy(this.camLook); }
+    if (this.cutT >= 0) this.startCamera();
+    else if (this.fallsT >= 0) this.fallsCamera(x, y, z, dt);
     if (this.introT >= 0) this.introCamera(x, y, z, yaw);
     this.camera.position.copy(this.camPos);
     this.tmpV.copy(this.camLook);
@@ -962,6 +1025,7 @@ export class Game {
     }
     this.shake *= Math.exp(-dt * 7);
     this.camera.lookAt(this.tmpV);
+    if (cut) { this.camPos.copy(this.keepPos); this.camLook.copy(this.keepLook); }
     // Tall (portrait) screens get a wider view so the road ahead stays visible.
     const tall = Math.max(0, 1.3 - this.camera.aspect) * 30;
     const fov = Math.min(100, c.fov + tall + Math.min(14, sp * 0.16) + (car.boosting > 0 ? 6 : 0));
@@ -1153,6 +1217,7 @@ export class Game {
         this.shake = Math.max(this.shake, 0.12 + s.hard * 0.25);
       }
     }
+    if (this.chase) this.chaseFx(x, y, z, dt);
     this.world.breakables.update(sdt);
     // The crowd jumps at the start and goes wild at the finish.
     const want = this.race.phase === "finished" ? 1 : this.race.phase === "countdown" || (running && this.race.tick - COUNTDOWN < 150) ? 0.45 : 0;
@@ -1220,6 +1285,132 @@ export class Game {
   }
 
   /**
+   * The boulder, every frame: on its timetable (rolling on after a crush),
+   * smashing through things, the rumble as it closes in, the leap at the
+   * waterfall and what happens when it catches you.
+   */
+  private chaseFx(x: number, y: number, z: number, dt: number) {
+    const ch = this.chase!, r = this.race;
+    if (r.phase === "running") this.chaseK = r.tick - COUNTDOWN + this.acc * HZ;
+    else if (r.phase === "crushed" || this.chaseK >= 0) this.chaseK += dt * HZ;
+    if (this.cutT < 0) ch.update(r.phase === "countdown" ? -1 : this.chaseK, dt, this.world.breakables);
+    const ev = ch.ev, P = ch.pos;
+    const far = Math.hypot(P.x - x, P.y - y, P.z - z);
+    for (const s of ev.smashes) {
+      for (let i = 0; i < 16; i++) this.smoke.emit({ x: s.x, y: s.y + 1, z: s.z, vx: (Math.random() - 0.5) * 6, vy: 4 + Math.random() * 7, vz: (Math.random() - 0.5) * 6, spread: 9, color: s.color, size: 0.5, life: 1.4, alpha: 1, gravity: 14, drag: 0.4 });
+      play(`smash-${s.sound}`, Math.max(0.2, 1 - far / 160));
+    }
+    if (ev.crack) {
+      // Stone grinding on stone, dust off the temple.
+      this.shake = Math.max(this.shake, 0.35);
+      play("smash-metal", 0.4);
+      this.smoke.burst(24, { x: P.x, y: P.y - 4, z: P.z, vy: 1.5, spread: 10, color: "#b9ab92", size: 2.2, grow: 2.5, life: 1.6, alpha: 0.6, drag: 1.5 });
+    }
+    if (ev.impact || ev.land) {
+      const k = Math.max(0.15, 1 - far / 140);
+      this.shake = Math.max(this.shake, 0.9 * k);
+      play("smash-wood", k);
+      this.smoke.burst(30, { x: P.x, y: P.y - 4, z: P.z, vy: 2.5, spread: 16, color: "#a8987a", size: 2.6, grow: 3, life: 1.8, alpha: 0.7, drag: 1.2 });
+      for (let i = 0; i < 20; i++) this.smoke.emit({ x: P.x, y: P.y - 3, z: P.z, vx: (Math.random() - 0.5) * 18, vy: 5 + Math.random() * 9, vz: (Math.random() - 0.5) * 18, spread: 4, color: "#6e6458", size: 0.6, life: 1.6, alpha: 1, gravity: 20, drag: 0.2 });
+    }
+    if (ev.splash) {
+      // It bursts against the cliff: rock flying and a wall of spray.
+      const F = ch.falls;
+      for (let i = 0; i < 40; i++) this.smoke.emit({ x: P.x, y: P.y, z: P.z, vx: (Math.random() - 0.5) * 30 - F.dx * 8, vy: 4 + Math.random() * 14, vz: (Math.random() - 0.5) * 30 - F.dz * 8, spread: 6, color: i % 2 ? "#7a6f60" : "#5b5247", size: 0.9, life: 2.2, alpha: 1, gravity: 18, drag: 0.2 });
+      this.smoke.burst(40, { x: P.x, y: Math.max(F.floor + 2, P.y - 4), z: P.z, vy: 6, spread: 26, color: "#eaf6f6", size: 4, grow: 3, life: 2.6, alpha: 0.55, drag: 1 });
+      play("smash-snow", 1);
+    }
+    // The waterfall's foot: mist when you're near.
+    if (Math.hypot(ch.falls.x - x, ch.falls.z - z) < 260 && Math.random() < dt * 30) {
+      const F = ch.falls, lat = (Math.random() - 0.5) * 28;
+      this.smoke.emit({ x: F.x - F.dz * lat - F.dx * 3, y: F.floor + 1 + Math.random() * 4, z: F.z + F.dx * lat - F.dz * 3, vy: 2.5, spread: 3, color: "#eef8f8", size: 3.5, grow: 2, life: 2.4, alpha: 0.35, drag: 0.6 });
+    }
+    const on = r.phase === "running" && r.chase !== null && this.fallsT < 0;
+    if (on) {
+      // Closing in: the ground shakes more the nearer it is.
+      const k = Math.max(0, 1 - far / 90);
+      this.shake = Math.max(this.shake, k * k * 0.5);
+    }
+    if (this.stoneEl && this.dangerEl) {
+      const m = Math.max(0, Math.round(far - ch.ch_r));
+      const shown = on ? String(m) : "";
+      if (shown !== this.stoneShown) {
+        this.stoneShown = shown;
+        this.stoneEl.classList.toggle("on", on);
+        if (on) {
+          (this.stoneEl.lastChild as HTMLElement).textContent = `${m} m`;
+          const k = Math.max(0, Math.min(1, 1 - m / 100));
+          (this.stoneEl.querySelector("i") as HTMLElement).style.transform = `scaleX(${k.toFixed(3)})`;
+          this.stoneEl.classList.toggle("near", m < 35);
+        }
+      }
+      const d = on ? Math.max(0, Math.min(1, 1 - (far - ch.ch_r) / 45)) : r.phase === "crushed" ? 1 : 0;
+      this.dangerEl.style.opacity = (d * (0.75 + 0.25 * Math.sin(performance.now() / 90))).toFixed(2);
+    }
+    // Caught.
+    if (r.phase === "crushed" && this.crushT < 0) {
+      this.crushT = 0;
+      this.shake = 1.2;
+      this.flash.classList.remove("on"); void this.flash.offsetWidth; this.flash.classList.add("on");
+      play("smash-metal", 1);
+      this.events.onCrushed?.();
+    }
+    if (this.crushT >= 0) {
+      this.crushT += dt;
+      // Flattened.
+      const f = Math.max(0.25, 1 - this.crushT * 6);
+      this.car.root.scale.set(1 + (1 - f) * 0.3, f, 1 + (1 - f) * 0.15);
+      // Solo: back to the start after a moment (a party has you watch the others).
+      if (this.crushT > 2.4 && !this.onNet) this.wantRestart = true;
+    }
+    // Through the falls: the leap cutscene, once the chase is over.
+    if (!this.fallsDone && r.phase === "running" && !r.chase && this.race.track.road?.chase) { this.fallsDone = true; this.fallsT = 0; }
+  }
+
+  /**
+   * The countdown cutscene: from beside the car, round to look back up at the
+   * temple as the stone cracks loose, follow it down onto the road, then glide
+   * back to the chase camera.
+   */
+  private startCamera() {
+    const t = this.cutT, ch = this.chase!, P = ch.pos;
+    const sp = this.race.track.spawn, car = this.race.car;
+    const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
+    // Two places on the road, moved between smoothly: close under the temple
+    // looking up at the stone, then back down the hill just past the car as it
+    // lands and faces you.
+    const at = (along: number, right: number, up: number, out: THREE.Vector3) => out.set(sp.x + fx * along + fz * right, car.y + up, sp.z + fz * along - fx * right);
+    const near = at(-24, 6, 3, this.tmpV2), far = at(12, -3, 3.2, this.cutPos);
+    const m = ease3((t - 1.25) / 1.9);
+    const cam = far.lerp(near, 1 - m);
+    // Slow push in while it shudders.
+    cam.addScaledVector(this.tmpV3.set(-fx, 0.25, -fz), 2.5 * ease3(t / 1.25) * (1 - m));
+    const look = this.cutLook.copy(P);
+    look.y -= 1.5 * m;
+    // At the start: slide from the chase camera into the shot; at the end back out.
+    const into = ease3(t / 0.6);
+    const out = ease3((t - (START_CUT - 1)) / 1);
+    const k = into * (1 - out);
+    this.camPos.lerp(cam, k);
+    this.camLook.lerp(look, k);
+  }
+
+  /** The leap through the waterfall: from the side of the gorge, the car into the falls, the stone into the cliff. */
+  private fallsCamera(x: number, y: number, z: number, dt: number) {
+    this.fallsT += dt;
+    const t = this.fallsT, ch = this.chase!, F = ch.falls;
+    if (t >= FALLS_CUT) { this.fallsT = -1; return; }
+    // Off to the right of the gorge, level with the road, back from the cliff.
+    const cam = this.cutPos.set(F.x - F.dz * 30 - F.dx * 26, F.y + 3, F.z + F.dx * 30 - F.dz * 26);
+    // The car into the curtain, then over to the stone.
+    const toStone = ease3((t - 0.9) / 0.7);
+    const look = this.cutLook.set(x, y + 1, z).lerp(ch.pos, toStone);
+    const k = ease3(t / 0.35) * (1 - ease3((t - (FALLS_CUT - 0.8)) / 0.8));
+    this.camPos.lerp(cam, k);
+    this.camLook.lerp(look, k);
+  }
+
+  /**
    * The cutscene camera. The flyover follows the road's own centre line well
    * above the arches (scenery never stands within a cell of the road), so it
    * can't pass through anything; the reveal orbits inside the road's width.
@@ -1284,10 +1475,11 @@ export class Game {
     set("speed", h.speed, String(Math.round(Math.abs(this.coast ? this.coast.v : r.car.speed) * 3.6)));
     set("cps", h.cps, `${r.cps.size}/${r.track.checkpoints}`);
     let count = "";
-    if (this.introT >= 0) count = "";
+    if (this.introT >= 0 || this.cutT >= 0) count = "";
+    else if (r.phase === "crushed") count = "CRUSHED";
     else if (r.phase === "countdown") count = String(Math.ceil((COUNTDOWN - r.tick) / HZ));
     else if (r.phase === "running" && r.tick - COUNTDOWN < 40) count = "GO!";
-    if (count !== cache.count && count && this.raf) play(count === "GO!" ? "go" : "count");
+    if (count !== cache.count && count && count !== "CRUSHED" && this.raf) play(count === "GO!" ? "go" : "count");
     // The engine fires up as the countdown starts.
     if (count !== cache.count && count === String(Math.ceil(COUNTDOWN / HZ)) && this.raf) play("start");
     set("count", h.count, count);
@@ -1396,6 +1588,10 @@ export class Game {
     this.ro.disconnect();
     document.removeEventListener("visibilitychange", this.onVis);
     this.world.dispose();
+    this.chase?.dispose();
+    this.stoneEl?.remove(); this.dangerEl?.remove();
+    window.removeEventListener("keydown", this.skip);
+    window.removeEventListener("pointerdown", this.skip);
     this.car.dispose();
     this.setGhost(null);
     this.setRecordGhost(null);
