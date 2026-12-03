@@ -10,12 +10,15 @@ import race1 from "../music/race1.mp3?url";
 import race2 from "../music/race2.mp3?url";
 import race3 from "../music/race3.mp3?url";
 import race4 from "../music/race4.mp3?url";
+import chaseUrl from "../music/chase.mp3?url";
+import calmUrl from "../music/calm.mp3?url";
 import { musicContext } from "./sound.ts";
 
-export type Mood = "menu" | "race" | "none";
+/** chase: the boulder's on your tail; calm: you've got away (a boulder chase map's two halves). */
+export type Mood = "menu" | "race" | "chase" | "calm" | "none";
 
 const RACE = [race1, race2, race3, race4];
-const VOL = { menu: 0.42, race: 0.34 };
+const VOL = { menu: 0.42, race: 0.34, chase: 0.4, calm: 0.36 };
 
 let on = true;
 try { on = localStorage.getItem("hexdrift.music") !== "off"; } catch { /* */ }
@@ -28,7 +31,7 @@ let wantTimer = 0;
 let playing = "";
 
 function hash(s: string) { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; }
-const urlOf = (m: Mood, id: string) => m === "menu" ? menuUrl : m === "race" ? RACE[hash(id) % RACE.length] : "";
+const urlOf = (m: Mood, id: string) => m === "menu" ? menuUrl : m === "race" ? RACE[hash(id) % RACE.length] : m === "chase" ? chaseUrl : m === "calm" ? calmUrl : "";
 
 function out(c: AudioContext) {
   if (!filter) {
@@ -58,7 +61,9 @@ function apply() {
   const url = urlOf(m, want.id);
   if (url === playing) return;
   playing = url;
-  if (cur) { stop(cur, 1.2); cur = null; }
+  // Out of the chase: a long, slow crossfade into the calm.
+  const xf = m === "calm" ? 3 : 1.2;
+  if (cur) { stop(cur, xf); cur = null; }
   if (!url) return;
   const el = new Audio();
   el.src = url; el.loop = true; el.preload = "auto"; el.crossOrigin = "anonymous";
@@ -73,7 +78,7 @@ function apply() {
   if (!g) el.volume = 0;
   const d: Deck = { el, g, url };
   cur = d;
-  void el.play().then(() => fade(d, VOL[m as "menu" | "race"], 1.6)).catch(() => { if (cur === d) playing = ""; });
+  void el.play().then(() => fade(d, VOL[m as keyof typeof VOL], m === "calm" ? 4 : m === "chase" ? 0.6 : 1.6)).catch(() => { if (cur === d) playing = ""; });
 }
 
 /** Asks for this music (the latest ask wins, after a moment, so screens can hand over without a gap). */
@@ -88,7 +93,8 @@ export function muffleMusic(yes: boolean) {
   const c = musicContext();
   if (!c || !filter) return;
   filter.frequency.setTargetAtTime(yes ? 650 : 20000, c.currentTime, 0.15);
-  if (cur?.g) cur.g.gain.setTargetAtTime(yes ? 0.6 * VOL.race : VOL.race, c.currentTime, 0.2);
+  const v = VOL[(want.mood in VOL ? want.mood : "race") as keyof typeof VOL];
+  if (cur?.g) cur.g.gain.setTargetAtTime(yes ? 0.6 * v : v, c.currentTime, 0.2);
 }
 
 export function musicOn() { return on; }

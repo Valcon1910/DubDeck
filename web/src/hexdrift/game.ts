@@ -29,6 +29,7 @@ import { FinishFx, Trail, trailDef, type FinishKind } from "./render/fx.ts";
 import { play, preloadSounds } from "./ui/sound.ts";
 import { RaceAudio, type Surface } from "./ui/raceaudio.ts";
 import { Chase, FALLS_CUT, START_CUT } from "./render/chase.ts";
+import { setMusic } from "./ui/music.ts";
 
 export interface HudRefs {
   time: HTMLElement | null;
@@ -82,7 +83,7 @@ interface Ghost {
  * input they were last holding, reset by each packet they send. When a packet
  * moves it, the drawn car eases over (off) instead of jumping.
  */
-interface Remote { model: CarModel; n: THREE.Vector3; race: Race | null; held: number; at: number; prev: Snap; cur: Snap; off: { x: number; y: number; z: number; yaw: number } }
+interface Remote { model: CarModel; n: THREE.Vector3; race: Race | null; held: number; at: number; prev: Snap; cur: Snap; off: { x: number; y: number; z: number; yaw: number }; name: string; drawn?: { x: number; y: number; z: number; yaw: number } }
 /** A remote car with no packet for this long is hidden (and can't be bumped into). */
 const REMOTE_STALE = 4000;
 /** Car bodies for bumping: two circles along each car. */
@@ -213,6 +214,15 @@ export class Game {
   private stoneEl: HTMLDivElement | null = null;
   private dangerEl: HTMLDivElement | null = null;
   private stoneShown = "";
+  /** Out of a party race: watching another player (their email), from the usual chase camera. */
+  private spec: string | null = null;
+  private specEl: HTMLDivElement | null = null;
+  private specKeys = (e: KeyboardEvent) => {
+    if (!this.spec || e.repeat) return;
+    if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") this.spectate(-1);
+    else if (e.key === "ArrowRight" || e.key === "d" || e.key === "D" || e.key === " ") this.spectate(1);
+  };
+  private mood = "";
   private cutLook = new THREE.Vector3();
   /** Take the card picture on a good frame (part way through the flyover). */
   wantPicture = false;
@@ -512,7 +522,7 @@ export class Game {
     this.scene.add(model.root);
     this.prime(model.root);
     const s0 = snap(this.race);
-    this.remotes.set(email, { model, n: new THREE.Vector3(0, 1, 0), race: null, held: 0, at: 0, prev: s0, cur: s0, off: { x: 0, y: 0, z: 0, yaw: 0 } });
+    this.remotes.set(email, { model, n: new THREE.Vector3(0, 1, 0), race: null, held: 0, at: 0, prev: s0, cur: s0, off: { x: 0, y: 0, z: 0, yaw: 0 }, name });
   }
 
   removeRemote(email: string) {
@@ -664,7 +674,11 @@ export class Game {
       let dy = B.yaw - A.yaw;
       if (dy > Math.PI) dy -= Math.PI * 2;
       if (dy < -Math.PI) dy += Math.PI * 2;
-      this.pose(r.model, r.n, B, jump, A.x + (B.x - A.x) * k + o.x, A.y + (B.y - A.y) * k + o.y, A.z + (B.z - A.z) * k + o.z, A.yaw + dy * k + o.yaw, dt);
+      const d = r.drawn ??= { x: 0, y: 0, z: 0, yaw: 0 };
+      d.x = A.x + (B.x - A.x) * k + o.x; d.y = A.y + (B.y - A.y) * k + o.y; d.z = A.z + (B.z - A.z) * k + o.z; d.yaw = A.yaw + dy * k + o.yaw;
+      this.pose(r.model, r.n, B, jump, d.x, d.y, d.z, d.yaw, dt);
+      // Caught by their boulder: flattened where they stopped.
+      if (r.race.phase === "crushed") { r.model.root.matrix.scale(this.vx.set(1.3, 0.25, 1.15)); }
       r.model.root.visible = this.carLod(r.model);
       r.model.update(r.race.car.speed, ((r.held & 15) - 7) / 7, dt);
       r.model.setBoost(r.race.car.boosting > 0);
@@ -769,6 +783,7 @@ export class Game {
     this.cutT = -1; this.fallsT = -1; this.fallsDone = false; this.crushT = -1; this.chaseK = -1;
     this.chase?.reset(this.cutDone);
     this.car.root.scale.set(1, 1, 1);
+    this.stopSpectating();
     this.flash.classList.remove("on");
     this.prev = this.cur = snap(this.race);
     this.camYaw = this.race.car.yaw;
@@ -950,6 +965,15 @@ export class Game {
     this.effects(x, y, z, yaw, road, dt, sdt);
     this.sound(road, dt);
 
+    // Spectating (out of a party race): the same chase camera, behind someone else's car.
+    let specSpeed = -1;
+    if (this.spec) {
+      const rr = this.remotes.get(this.spec);
+      // Theirs finished or went quiet: on to someone still racing.
+      if (!rr?.race || !rr.drawn || !rr.model.root.visible || rr.race.phase === "crushed") this.spectate(1);
+      const rs = this.spec ? this.remotes.get(this.spec) : undefined;
+      if (rs?.race && rs.drawn) ({ x, y, z, yaw } = rs.drawn), specSpeed = rs.race.car.speed;
+    }
     // Chase camera.
     const c = CAMS[this.cam];
     let dy = yaw - this.camYaw;
@@ -964,7 +988,7 @@ export class Game {
     this.camY = !this.camInit || jump || Math.abs(yGap) > 6 ? y : this.camY + yGap * ease(this.cam === 2 ? 25 : 9);
     const cyy = this.cam === 2 ? y : this.camY;
     const fx = Math.sin(this.camYaw), fz = Math.cos(this.camYaw);
-    const sp = Math.abs(car.speed);
+    const sp = Math.abs(this.spec ? specSpeed : car.speed);
     const dist = c.dist + (this.cam === 2 ? 0 : sp * 0.025);
     const want = this.vy.set(x - fx * dist, cyy + c.height, z - fz * dist);
     // On a pipe: the same camera, behind and above the car in its own frame (up the wall, on the roof).
@@ -1300,15 +1324,20 @@ export class Game {
       for (let i = 0; i < 16; i++) this.smoke.emit({ x: s.x, y: s.y + 1, z: s.z, vx: (Math.random() - 0.5) * 6, vy: 4 + Math.random() * 7, vz: (Math.random() - 0.5) * 6, spread: 9, color: s.color, size: 0.5, life: 1.4, alpha: 1, gravity: 14, drag: 0.4 });
       play(`smash-${s.sound}`, Math.max(0.2, 1 - far / 160));
     }
+    // The rumble: loud as it closes in, and through the cutscene.
+    const rum = this.cutT >= 0 ? (this.cutT > 1.3 ? 0.8 : 0.3) : r.phase === "running" && r.chase ? Math.max(0, 1 - far / 140) : r.phase === "crushed" ? 0.6 * Math.max(0, 1 - this.crushT / 2) : 0;
+    this.audio.rumble(rum);
     if (ev.crack) {
       // Stone grinding on stone, dust off the temple.
       this.shake = Math.max(this.shake, 0.35);
+      this.audio.thunder(0.5);
       play("smash-metal", 0.4);
       this.smoke.burst(24, { x: P.x, y: P.y - 4, z: P.z, vy: 1.5, spread: 10, color: "#b9ab92", size: 2.2, grow: 2.5, life: 1.6, alpha: 0.6, drag: 1.5 });
     }
     if (ev.impact || ev.land) {
       const k = Math.max(0.15, 1 - far / 140);
       this.shake = Math.max(this.shake, 0.9 * k);
+      this.audio.thunder(k);
       play("smash-wood", k);
       this.smoke.burst(30, { x: P.x, y: P.y - 4, z: P.z, vy: 2.5, spread: 16, color: "#a8987a", size: 2.6, grow: 3, life: 1.8, alpha: 0.7, drag: 1.2 });
       for (let i = 0; i < 20; i++) this.smoke.emit({ x: P.x, y: P.y - 3, z: P.z, vx: (Math.random() - 0.5) * 18, vy: 5 + Math.random() * 9, vz: (Math.random() - 0.5) * 18, spread: 4, color: "#6e6458", size: 0.6, life: 1.6, alpha: 1, gravity: 20, drag: 0.2 });
@@ -1319,6 +1348,7 @@ export class Game {
       for (let i = 0; i < 40; i++) this.smoke.emit({ x: P.x, y: P.y, z: P.z, vx: (Math.random() - 0.5) * 30 - F.dx * 8, vy: 4 + Math.random() * 14, vz: (Math.random() - 0.5) * 30 - F.dz * 8, spread: 6, color: i % 2 ? "#7a6f60" : "#5b5247", size: 0.9, life: 2.2, alpha: 1, gravity: 18, drag: 0.2 });
       this.smoke.burst(40, { x: P.x, y: Math.max(F.floor + 2, P.y - 4), z: P.z, vy: 6, spread: 26, color: "#eaf6f6", size: 4, grow: 3, life: 2.6, alpha: 0.55, drag: 1 });
       play("smash-snow", 1);
+      this.audio.thunder(1);
     }
     // The waterfall's foot: mist when you're near.
     if (Math.hypot(ch.falls.x - x, ch.falls.z - z) < 260 && Math.random() < dt * 30) {
@@ -1362,9 +1392,51 @@ export class Game {
       this.car.root.scale.set(1 + (1 - f) * 0.3, f, 1 + (1 - f) * 0.15);
       // Solo: back to the start after a moment (a party has you watch the others).
       if (this.crushT > 2.4 && !this.onNet) this.wantRestart = true;
+      if (this.crushT > 2.4 && this.onNet && !this.specEl) this.startSpectating();
     }
+    // Music: tense while it's after you, calm once you're through the falls (on the leap itself).
+    const mood = r.chase || r.phase === "crushed" || r.phase === "countdown" ? "chase" : "calm";
+    if (mood !== this.mood) { this.mood = mood; setMusic(mood); }
     // Through the falls: the leap cutscene, once the chase is over.
     if (!this.fallsDone && r.phase === "running" && !r.chase && this.race.track.road?.chase) { this.fallsDone = true; this.fallsT = 0; }
+  }
+
+  /** The players you can watch: still racing (or, when none are, anyone you can see). */
+  private watchable(): string[] {
+    const now = performance.now();
+    const seen = [...this.remotes].filter(([, r]) => r.race && now - r.at < REMOTE_STALE);
+    const racing = seen.filter(([, r]) => r.race!.phase === "running" || r.race!.phase === "countdown");
+    return (racing.length ? racing : seen).map(([e]) => e);
+  }
+
+  private startSpectating() {
+    const el = this.specEl = document.createElement("div");
+    el.className = "hx-spec";
+    el.innerHTML = '<button type="button" aria-label="Previous player">‹</button><span><small>OUT · WATCHING</small><b></b></span><button type="button" aria-label="Next player">›</button>';
+    const [prev, next] = el.querySelectorAll("button");
+    prev.addEventListener("click", () => this.spectate(-1));
+    next.addEventListener("click", () => this.spectate(1));
+    this.canvas.parentElement?.append(el);
+    window.addEventListener("keydown", this.specKeys);
+    this.spectate(0);
+  }
+
+  /** Watch the next (1), previous (-1) or any (0) other player. */
+  spectate(dir: number) {
+    const list = this.watchable();
+    if (!list.length) { this.spec = null; this.specName("Nobody left racing"); return; }
+    const i = this.spec ? list.indexOf(this.spec) : -1;
+    const n = i < 0 ? 0 : (i + dir + list.length) % list.length;
+    if (list[n] !== this.spec) { this.spec = list[n]; this.camInit = false; }
+    this.specName(this.remotes.get(this.spec!)?.name ?? "");
+  }
+
+  private specName(t: string) { const b = this.specEl?.querySelector("b"); if (b && b.textContent !== t) b.textContent = t; }
+
+  private stopSpectating() {
+    this.spec = null;
+    this.specEl?.remove(); this.specEl = null;
+    window.removeEventListener("keydown", this.specKeys);
   }
 
   /**
@@ -1395,17 +1467,26 @@ export class Game {
     this.camLook.lerp(look, k);
   }
 
-  /** The leap through the waterfall: from the side of the gorge, the car into the falls, the stone into the cliff. */
+  /**
+   * The leap through the waterfall: a fixed camera high over the ramp watches
+   * you fly into the falls, the stone rolls in under it and goes over after
+   * you, into the cliff. Then a splash and straight back behind the car, in the cave.
+   */
   private fallsCamera(x: number, y: number, z: number, dt: number) {
     this.fallsT += dt;
     const t = this.fallsT, ch = this.chase!, F = ch.falls;
-    if (t >= FALLS_CUT) { this.fallsT = -1; return; }
-    // Off to the right of the gorge, level with the road, back from the cliff.
-    const cam = this.cutPos.set(F.x - F.dz * 30 - F.dx * 26, F.y + 3, F.z + F.dx * 30 - F.dz * 26);
-    // The car into the curtain, then over to the stone.
-    const toStone = ease3((t - 0.9) / 0.7);
+    if (t >= FALLS_CUT) {
+      this.fallsT = -1;
+      this.camInit = false;
+      this.flash.classList.remove("on"); void this.flash.offsetWidth; this.flash.classList.add("on");
+      return;
+    }
+    const lip = ch.at(ch.end - 14, this.cutPos);
+    const cam = lip.addScaledVector(this.tmpV3.set(-F.dx, 0, -F.dz), 4).setY(lip.y + 12);
+    // Follows the car into the curtain, then turns to the stone coming over the lip and into the rock.
+    const toStone = ease3((t - 1.2) / 0.8);
     const look = this.cutLook.set(x, y + 1, z).lerp(ch.pos, toStone);
-    const k = ease3(t / 0.35) * (1 - ease3((t - (FALLS_CUT - 0.8)) / 0.8));
+    const k = ease3(t / 0.4);
     this.camPos.lerp(cam, k);
     this.camLook.lerp(look, k);
   }
@@ -1590,6 +1671,7 @@ export class Game {
     this.world.dispose();
     this.chase?.dispose();
     this.stoneEl?.remove(); this.dangerEl?.remove();
+    this.stopSpectating();
     window.removeEventListener("keydown", this.skip);
     window.removeEventListener("pointerdown", this.skip);
     this.car.dispose();

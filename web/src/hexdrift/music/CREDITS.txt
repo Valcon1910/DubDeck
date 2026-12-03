@@ -11,4 +11,9 @@ race3.mp3  "All The Fight Left!" by Holizna
 race4.mp3  "Drive" by Zane Little Music
            https://opengameart.org/content/drive-0
 
+chase.mp3  "Determined Pursuit (epic orchestra loop)" by emmama
+           https://opengameart.org/content/determined-pursuit-epic-orchestra-loop
+calm.mp3   "Chill Jungle" by Pro Sensory
+           https://opengameart.org/content/chill-jungle
+
 Re-encoded at 96 kbit/s and loudness-matched; otherwise unchanged.

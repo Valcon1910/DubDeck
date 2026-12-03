@@ -12,7 +12,7 @@ import { kitShapes } from "./kit.ts";
 /** Countdown cutscene length (s): the stone cracks off the temple, falls onto the road, then back to the car. */
 export const START_CUT = 4.8;
 /** The waterfall cutscene (s): the leap through the falls, the stone smashing into the cliff. */
-export const FALLS_CUT = 2.9;
+export const FALLS_CUT = 3.8;
 
 interface Breaker { hit(x: number, y: number, z: number, vx: number, vz: number, out: Smash[]): void }
 
@@ -197,8 +197,10 @@ export class Chase {
         const s0 = Math.max(ch.end - 4, s - 4);
         const a = this.place(s0, new THREE.Vector3()), b = this.place(s, new THREE.Vector3());
         const dts = Math.max(1e-3, (s - s0) / Math.max(1, this.speed(k)));
-        const v = b.clone().sub(a).divideScalar(dts);
-        v.y = Math.max(v.y, 4);
+        // Flat off the lip and slower than the cars (it's rolling, not driving): it drops
+        // short of the cave and smashes into the cliff under it.
+        const v = b.clone().sub(a).divideScalar(dts).multiplyScalar(0.6);
+        v.y = 1;
         this.fly = { p: b, v, t: 0, hit: false };
       } else {
         this.place(s, this.pos);
@@ -233,6 +235,9 @@ export class Chase {
     this.stone.position.copy(this.pos);
     this.stone.quaternion.copy(this.q);
   }
+
+  /** Where the chase ends (m along the main road: the ramp's lip). */
+  get end() { return this.ch.end; }
 
   /** The stone's radius. */
   get ch_r() { return this.ch.r; }

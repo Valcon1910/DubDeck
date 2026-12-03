@@ -39,6 +39,8 @@ export interface RaceStage {
   k: "race"; id: string; map: string; laps: number; who: string[];
   go: boolean; startedAt: number; goAt: number; firstAt: number;
   times: Map<string, number>;
+  /** Out without a time (crushed): they spectate, and the race doesn't wait for them. */
+  out: Set<string>;
 }
 export interface ResultStage { k: "result"; id: string; map: string; laps: number; order: string[]; times: Map<string, number> }
 export type Stage = { k: "lobby" } | RaceStage | ResultStage;
@@ -124,7 +126,7 @@ export class PartySession {
       this.settings = { map: m.map, laps: m.laps };
       this.hud = null;
       this.note = "";
-      this.stage = { k: "race", id: m.id, map: m.map, laps: m.laps, who: m.who, go: false, startedAt: Date.now(), goAt: 0, firstAt: 0, times: new Map() };
+      this.stage = { k: "race", id: m.id, map: m.map, laps: m.laps, who: m.who, go: false, startedAt: Date.now(), goAt: 0, firstAt: 0, times: new Map(), out: new Set() };
     } else if (m.k === "loaded") {
       if (st.k !== "race" || st.id !== m.id) return;
       this.loaded.add(from);
@@ -137,6 +139,10 @@ export class PartySession {
     } else if (m.k === "finish") {
       if (st.k !== "race" || st.id !== m.id || !st.who.includes(from) || st.times.has(from)) return;
       this.stage = { ...st, times: new Map(st.times).set(from, m.ticks), firstAt: st.firstAt || Date.now() };
+    } else if (m.k === "out") {
+      if (st.k !== "race" || st.id !== m.id || !st.who.includes(from) || st.out.has(from)) return;
+      this.stage = { ...st, out: new Set(st.out).add(from) };
+      if (r.isHost) this.tick();
     } else if (m.k === "result") {
       if (!fromHost || st.k !== "race" || st.id !== m.id) return;
       this.stage = { k: "result", id: m.id, map: st.map, laps: st.laps, order: m.order.filter((e) => st.who.includes(e)), times: st.times };
@@ -168,7 +174,7 @@ export class PartySession {
     if (!r.isHost || st.k !== "race") return;
     if (!st.go) { this.maybeGo(st); return; }
     const present = st.who.filter((e) => r.members.some((m) => m.email === e));
-    const allIn = present.every((e) => st.times.has(e));
+    const allIn = present.every((e) => st.times.has(e) || st.out.has(e));
     const late = st.firstAt && Date.now() - st.firstAt > CLOSE_AFTER;
     const tooLong = Date.now() - st.goAt > 20 * 60_000;
     if (allIn || late || tooLong) r.send({ k: "result", id: st.id, order: standings(st, this.prog, this.me) });
@@ -221,6 +227,11 @@ export class PartySession {
   finished(ticks: number) {
     const st = this.stage;
     if (st.k === "race") this.room.send({ k: "finish", id: st.id, ticks });
+  }
+  /** Caught by the boulder: out of this race. */
+  crushed() {
+    const st = this.stage;
+    if (st.k === "race") this.room.send({ k: "out", id: st.id });
   }
 }
 

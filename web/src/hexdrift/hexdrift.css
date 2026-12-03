@@ -417,6 +417,12 @@ a.hx-pl-name:hover { text-decoration: underline; }
 .hx-stone b { min-width: 40px; text-align: right; font-variant-numeric: tabular-nums; }
 .hx-stone.near { color: #ffd2c4; animation: hx-stone-pulse 0.45s ease-in-out infinite alternate; }
 @keyframes hx-stone-pulse { from { box-shadow: 0 0 0 rgba(229, 72, 44, 0); } to { box-shadow: 0 0 14px rgba(229, 72, 44, 0.8); } }
+/* Out of a party race: who you're watching, and arrows to switch. */
+.hx-spec { position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 22px); transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 6px; border-radius: 999px; background: rgba(10, 12, 16, 0.7); color: #fff; font: 700 14px/1.1 system-ui, sans-serif; z-index: 5; }
+.hx-spec span { display: flex; flex-direction: column; align-items: center; min-width: 130px; }
+.hx-spec small { font-size: 10px; letter-spacing: 0.08em; opacity: 0.65; }
+.hx-spec button { width: 40px; height: 40px; border-radius: 50%; border: 0; background: rgba(255, 255, 255, 0.14); color: #fff; font-size: 22px; line-height: 1; cursor: pointer; }
+.hx-spec button:hover, .hx-spec button:focus-visible { background: rgba(255, 255, 255, 0.28); }
 .hx-flash.on { animation: hx-flash 1.1s ease-out both; }
 .hx-water { position: absolute; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at 50% 30%, rgba(80, 190, 230, 0.55), rgba(6, 40, 80, 0.92) 70%, #021226 100%); }
 @keyframes hx-flash { 0% { opacity: 0.95; } 100% { opacity: 0; } }
