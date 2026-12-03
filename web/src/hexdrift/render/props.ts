@@ -11,7 +11,7 @@ import { CELL, CURVE_IN, CURVE_OUT, DIRV, groundAt, HALF_W, key, yawOf, type Tra
 import { NO_GROUND, terrainAt } from "../sim/terrain.ts";
 import { propsOf, roadClear, type Solid, type SolidKind } from "../sim/props.ts";
 import type { Biome, BiomeId } from "../maps.ts";
-import { GAP, WALL_T, WL, WR, type Sample } from "../sim/road.ts";
+import { BRIDGE, GAP, WALL_T, WL, WR, type Sample } from "../sim/road.ts";
 
 type G = THREE.BufferGeometry;
 
@@ -494,7 +494,8 @@ export class Breakables {
           put(kk, x, z, R(salt, sd, 11) * 6.28);
         }
         // Shortcuts: stuff lying about on the road itself.
-        if (st.alt && plan.block && i > 6 && i < pts.length - 6 && R(salt, 0, 12) < 0.35) {
+        // (Not on a swaying bridge: it would hang still in the air as the planks swing.)
+        if (st.alt && plan.block && i > 6 && i < pts.length - 6 && !(pts[i].flags & BRIDGE) && !(pts[i + 1].flags & BRIDGE) && R(salt, 0, 12) < 0.35) {
           const kk = plan.block[Math.floor(R(salt, 0, 13) * plan.block.length)];
           const lat = (R(salt, 0, 14) * 2 - 1) * (p.hw - 0.8);
           const [x, z] = at(p, lat);

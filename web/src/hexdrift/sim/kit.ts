@@ -159,7 +159,7 @@ export const KITS: Record<string, Record<string, KitDef>> = {
     mushrooms: { a: 1.3, b: 1.2, h: 0.9, solid: false }, curtain: { a: 6, b: 0.6, h: 15, solid: false },
     log: { a: 7, b: 1.8, h: 1.6 }, boulder_a: { a: 2, b: 2, h: 2.2, round: true }, boulder_b: { a: 3.3, b: 3.3, h: 3.8, round: true },
     // The track's own pieces (placed along it, see compose).
-    root_arch: { a: 14, b: 3.5, h: 5.5, solid: false }, bridge_post: { a: 0.35, b: 0.8, h: 4.2 }, bridge_deck: { a: 5.3, b: 1.3, h: 0.3, solid: false },
+    root_arch: { a: 14, b: 10, h: 5.5, solid: false }, bridge_post: { a: 0.35, b: 0.8, h: 4.2 }, bridge_deck: { a: 5.3, b: 1.3, h: 0.3, solid: false },
     // The treetop colony: perched at the height of the raised road beside them (only the trunks are solid).
     treehouse_a: { a: 1.2, b: 1.2, h: 21, round: true, vista: true }, treehouse_b: { a: 1.2, b: 1.2, h: 26, round: true, vista: true },
     platform: { a: 1, b: 1, h: 19, round: true, vista: true }, skybridge: { a: 17, b: 1, h: 18, solid: false, vista: true },
@@ -379,7 +379,7 @@ export function compose(road: Road): Composed | null {
     for (const r of road.roots) {
       const p = main[r.i], q = main[r.i + 2], e = main[r.i + 4] ?? q;
       placed.push({ o: "root_arch", x: q.x, y: (p.y + e.y) / 2, z: q.z, fx: p.dx, fz: p.dz, v: hash(r.i, 3, 300) });
-      occ.box(q.x, q.z, p.dx, p.dz, 14, 4, 0, true, true);
+      occ.box(q.x, q.z, p.dx, p.dz, 14, 10, 0, true, true);
     }
   }
   if (kit.bridge_post) {

@@ -421,20 +421,22 @@ def mushrooms(name, seed):
 
 
 # ── The track's own pieces ───────────────────────────────────────────────────
-HUMP_L, HUMP_H, ROAD_W = 7.0, 1.2, 10.0
+HUMP_L, HUMP_H, ROAD_W = 10.0, 1.2, 10.0
 
 
 def hump(z):
     """The bump the giant root makes in the road (the same curve as the game's)."""
-    u = (z + HUMP_L / 2) / HUMP_L
-    return HUMP_H * math.sin(math.pi * u) ** 2 if 0 <= u <= 1 else 0.0
+    # The game's road rises straight up to the crest and straight down again
+    # (road steps of 2.5 m: 0, half, full, half, 0), so the root follows that.
+    u = abs(z) / (HUMP_L / 2)
+    return HUMP_H * (1 - u) if u <= 1 else 0.0
 
 
 def root_arch(name):
     """A giant canopy root crossing the road: gnarled bark over the hump the
     car drives across (10 m of road), then rearing up in arches either side
     before diving into the ground. Built along z (the road runs along z)."""
-    nz = 6 if far() else 14
+    nz = 4 if far() else 16
     nx = 4 if far() else 10
     bm = bmesh.new()
     rows = []
