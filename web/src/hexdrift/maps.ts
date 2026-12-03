@@ -179,7 +179,7 @@ export const ALL_MAPS: MapDef[] = [
   },
   {
     id: "cloud-kingdom", legacy: true, blurb: "Roads hung between sky islands. Three jumps over open air, and nothing below to catch you if you miss.", name: "Cloud Kingdom", biome: "sky", difficulty: "Hard",
-    recipe: "S2 B J G S C U U S R S2 B J G S2 C L D S J G S C S R B S2 F",
+    recipe: "S2 B J G S C U U S R S2 B J G S B C L D S J G S C S R B S2 F",
     // The drop: through the cones off the right-hand edge of the climb, onto a
     // road hidden down below that boosts west, climbs back up and swings into
     // the main road past the jump. Miss its turns and it's the clouds for you.

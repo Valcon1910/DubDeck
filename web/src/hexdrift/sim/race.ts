@@ -29,7 +29,10 @@ const GRAVITY = 32;
 const CAR_R = 1.1;
 const CAR_H = 1.2; // the car's height, for hitting things above it
 const STEP = 0.5; // curbs this high are driven over
-const VMAX_OFF = 20; // top speed on the ground beside the road
+const STEP_OFF = 1.6; // and road edges this high from the bank beside them
+// Engine target on the ground beside the road: with the air drag the car tops out
+// at 70% of its top speed on the road (about 38 vs 54 m/s).
+const VMAX_OFF = 40.4;
 const SINK = 50; // steps under water before it's back at the checkpoint (sinking)
 
 // ── Inputs: one byte per step ───────────────────────────────────────────────
@@ -194,7 +197,7 @@ export function step(r: Race, byte: number) {
       const n = 1 / Math.sqrt(ax * ax + 1 + az * az);
       settle(car, ax * n, n, az * n);
       car.offroad = true;
-      car.rough = ter.rough !== undefined ? ter.rough * 0.8 : VMAX_OFF;
+      car.rough = VMAX_OFF;
     }
   } else {
     car.grounded = false;
@@ -219,11 +222,12 @@ export function step(r: Race, byte: number) {
     }
   }
   if (r.track.road) {
-    const w = roadSolids(r.track.road, car, px, pz, CAR_R, CAR_H);
+    const road = r.track.road;
+    const w = alongCar(car, px, pz, (qx, qz) => roadSolids(road, car, qx, qz, CAR_R, CAR_H));
     if (w > car.hit) car.hit = w;
     gates(r, px, pz);
     if (r.phase !== "running") return;
-  } else solids(r, px, pz);
+  } else alongCar(car, px, pz, (qx, qz) => { solids(r, qx, qz); return 0; });
   const hard = hitSolids(r.track, car, CAR_R, CAR_H);
   if (hard > car.hit) car.hit = hard;
   if (r.track.parts) {
@@ -273,7 +277,6 @@ function sinkStep(r: Race) {
  */
 function handle(car: Car, vf: number, vl: number, steer: number, gas: boolean, brake: boolean, drift: boolean, top: number, off: boolean, ice: boolean, gripK: number, boost: boolean): [number, number] {
     if (gas) vf += ENGINE * (1 - vf / top) * DT * (vf < 0 ? 2.5 : 1);
-    if (off) vf -= vf * 2.2 * DT; // grass and sand drag
     if (brake) {
       if (vf > 0.5) vf -= 58 * DT;
       else vf = Math.max(vf - 20 * DT, -16);
@@ -561,6 +564,24 @@ function settle(car: Car, nx: number, ny: number, nz: number) {
  * Roads are solid: the slab's sides and underside, its end where the road
  * stops, and the walls all push the car out, on the road or in the air.
  */
+/** The car is long, not round: off the road, the road's sides and ends are
+ *  checked at its middle, nose and tail, so neither end slides into the road's body. */
+const NOSE = 1.5;
+function alongCar(car: Car, px: number, pz: number, hit: (qx: number, qz: number) => number): number {
+  const fx = dsin(car.yaw) * NOSE, fz = dcos(car.yaw) * NOSE;
+  let most = hit(px, pz);
+  // Only off the road: on it, the ends would catch on the next piece's slope.
+  if (!car.offroad) return most;
+  for (const s of [1, -1]) {
+    const ox = fx * s, oz = fz * s;
+    car.x += ox; car.z += oz;
+    const h = hit(px + ox, pz + oz);
+    car.x -= ox; car.z -= oz;
+    if (h > most) most = h;
+  }
+  return most;
+}
+
 function solids(r: Race, px: number, pz: number) {
   const car = r.car;
   const cx = Math.round(car.x / CELL), cz = Math.round(car.z / CELL);
@@ -608,6 +629,8 @@ function push(car: Car, p: Piece, c: number, w: number, y0: number, y1: number, 
   wall: boolean, dx: number, dz: number, fx: number, fz: number, curve: boolean, pc: number) {
   const eps = 1e-4;
   if (c + CAR_R <= lo || c - CAR_R >= hi || car.y + CAR_H <= y0 + eps || car.y >= y1 - eps) return;
+  // From the bank beside the road the car can drive back up onto it.
+  if (!wall && car.offroad && y1 - car.y <= STEP_OFF) return;
   let best = Infinity, kind = 0;
   const take = (pen: number, k: number) => { if (pen < best) { best = pen; kind = k; } };
   if (wall) {
