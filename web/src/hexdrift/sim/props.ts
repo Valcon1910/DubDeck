@@ -33,6 +33,11 @@ export interface Solid {
   fx?: number; fz?: number;
   /** A kit object (drawn from the kit; see kit.ts). */
   kit?: string;
+  /**
+   * Breaks when hit (out over the void: sky and space): it doesn't stop the
+   * car, so it can't catch one going off the edge. The render smashes it.
+   */
+  brk?: boolean;
 }
 
 export interface Props {
@@ -93,6 +98,8 @@ export function propsOf(track: Track): Props {
     if (g <= NO_GROUND) return;
     const h = s.top;
     s.y = g - 0.5; s.top = g + h;
+    // Sky islands: nothing beside the road may save a car going over the edge.
+    if (theme === "sky") s.brk = true;
     list.push(s);
   };
 
@@ -237,13 +244,17 @@ function roadProps(track: Track): Props {
   const comp = compose(road);
   if (comp) {
     // Composed from a kit: every solid object, as a box (or a circle) round its footprint.
+    // Over the void (sky islands, space) the things beside the road break
+    // instead of catching a car going over the edge (all but the grandstands and the far landmarks).
+    const kind = road.land.kind, open = kind === "void" || kind === "isles";
     for (const p of comp.placed) {
       const d = comp.kit[p.o];
       if (!d || d.solid === false) continue;
+      const brk = open && !d.vista && p.o !== "stand" ? true : undefined;
       const rx = p.fz, rz = -p.fx;
       const x = p.x + rx * (d.cx ?? 0) + p.fx * (d.cz ?? 0), z = p.z + rz * (d.cx ?? 0) + p.fz * (d.cz ?? 0);
-      if (d.round) list.push({ kind: "kit", kit: p.o, x, z, y: p.y, top: p.y + 0.3 + d.h, a: d.a, b: d.a, box: false, d: 0, v: p.v });
-      else list.push({ kind: "kit", kit: p.o, x, z, y: p.y, top: p.y + 0.3 + d.h, a: d.a, b: d.b, box: true, d: 0, v: p.v, fx: p.fx, fz: p.fz });
+      if (d.round) list.push({ kind: "kit", kit: p.o, x, z, y: p.y, top: p.y + 0.3 + d.h, a: d.a, b: d.a, box: false, d: 0, v: p.v, brk });
+      else list.push({ kind: "kit", kit: p.o, x, z, y: p.y, top: p.y + 0.3 + d.h, a: d.a, b: d.b, box: true, d: 0, v: p.v, fx: p.fx, fz: p.fz, brk });
     }
     return { list, cells: cellsOf(list) };
   }
@@ -380,7 +391,7 @@ export function hitSolids(track: Track, car: { x: number; y: number; z: number; 
   if (!list) return 0;
   let hard = 0;
   for (const s of list) {
-    if (car.y >= s.top || car.y + ch <= s.y) continue;
+    if (s.brk || car.y >= s.top || car.y + ch <= s.y) continue;
     const dx = car.x - s.x, dz = car.z - s.z;
     let nx = 0, nz = 0;
     if (s.box && s.fx !== undefined && s.fz !== undefined) {

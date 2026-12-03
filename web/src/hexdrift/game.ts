@@ -1144,6 +1144,11 @@ export class Game {
         for (let i = 0; i < 10 + s.hard * 14; i++) this.smoke.emit({ x: s.x, y: s.y, z: s.z, vx: vx * 0.35, vy: 3 + Math.random() * 4, vz: vz * 0.35, spread: 7, color: s.color, size: 0.22, life: 0.9, alpha: 0.95, gravity: 18, drag: 0.8 });
         if (s.sound === "snow") this.smoke.burst(10, { x: s.x, y: s.y, z: s.z, vx: vx * 0.2, vy: 1.5, vz: vz * 0.2, spread: 4, color: "#ffffff", size: 1, grow: 2.5, life: 1, alpha: 0.5, drag: 2 });
         if (s.sound === "metal") this.glow.burst(12, { x: s.x, y: s.y + 1, z: s.z, vy: 3, spread: 8, color: "#dff1ff", size: 0.14, life: 0.4, gravity: 20 });
+        // Big scenery smashed over the void: chunks of it tumble away, and a flash.
+        if (s.hard > 1.2) {
+          for (let i = 0; i < 18; i++) this.smoke.emit({ x: s.x, y: s.y + 1, z: s.z, vx: vx * 0.5, vy: 2 + Math.random() * 6, vz: vz * 0.5, spread: 12, color: s.color, size: 0.7, life: 1.6, alpha: 1, gravity: 9, drag: 0.3 });
+          this.glow.burst(10, { x: s.x, y: s.y + 1.5, z: s.z, vy: 2, spread: 14, color: "#ffffff", size: 0.3, life: 0.35, gravity: 4 });
+        }
         play(`smash-${s.sound}`, s.hard);
         this.shake = Math.max(this.shake, 0.12 + s.hard * 0.25);
       }
