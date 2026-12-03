@@ -377,6 +377,10 @@ a.hx-pl-name:hover { text-decoration: underline; }
 .hx-count.pop { animation: hx-pop 0.9s var(--hx-ease) both; }
 @keyframes hx-pop { 0% { opacity: 0; transform: scale(1.9); filter: blur(6px); } 25% { opacity: 1; transform: scale(1); filter: none; } 80% { opacity: 1; } 100% { opacity: 0.0; transform: scale(0.92); } }
 .hx-count[data-n="GO!"] { color: #6dffb3; }
+/* Caught by the boulder: slams in and stays until the restart. */
+.hx-count[data-n="CRUSHED"] { color: #ff6a4d; font-size: clamp(40px, 11vw, 112px); text-shadow: 0 6px 40px rgba(160, 20, 0, 0.9), 0 2px 0 rgba(0, 0, 0, 0.5); }
+.hx-count[data-n="CRUSHED"].pop { animation: hx-crushed 0.5s cubic-bezier(0.2, 1.6, 0.4, 1) both; }
+@keyframes hx-crushed { 0% { transform: scale(2.2); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
 
 /* Panels and results */
 .hx-panel { background: linear-gradient(180deg, rgba(30, 24, 70, 0.92), rgba(14, 11, 36, 0.94)); border-color: rgba(255, 255, 255, 0.14); box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55);

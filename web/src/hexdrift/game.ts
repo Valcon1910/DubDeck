@@ -782,7 +782,6 @@ export class Game {
     this.wantRestart = false;
     this.cutT = -1; this.fallsT = -1; this.fallsDone = false; this.crushT = -1; this.chaseK = -1;
     this.chase?.reset(this.cutDone);
-    this.car.root.scale.set(1, 1, 1);
     this.stopSpectating();
     this.flash.classList.remove("on");
     this.prev = this.cur = snap(this.race);
@@ -1389,7 +1388,8 @@ export class Game {
       this.crushT += dt;
       // Flattened.
       const f = Math.max(0.25, 1 - this.crushT * 6);
-      this.car.root.scale.set(1 + (1 - f) * 0.3, f, 1 + (1 - f) * 0.15);
+      // (The car's placed by its matrix each frame: squash that.)
+      this.car.root.matrix.scale(this.tmpV3.set(1 + (1 - f) * 0.3, f, 1 + (1 - f) * 0.15));
       // Solo: back to the start after a moment (a party has you watch the others).
       if (this.crushT > 2.4 && !this.onNet) this.wantRestart = true;
       if (this.crushT > 2.4 && this.onNet && !this.specEl) this.startSpectating();
