@@ -52,6 +52,8 @@ export interface LandDef {
   mat?: number;
   /** Made in the studio: the ground raised or lowered and painted, on a grid of SCULPT m. */
   sculpt?: Sculpt;
+  /** Mountains added to the land: x, z, height (m), radius (m). */
+  peaks?: [number, number, number, number][];
 }
 
 /** Terrain edits: [i, j, metres up] at grid points (i·SCULPT, j·SCULPT), and [i, j, material] painted there. */
@@ -117,6 +119,23 @@ export interface RoadDef {
   circuit?: boolean;
   /** Looks only: thick mist or blinding sun shafts round metres s of the main road. */
   haze?: [number, "mist" | "beam"][];
+  /** A boulder chase from the start (see ChaseDef). */
+  chase?: ChaseDef;
+}
+
+/**
+ * A giant boulder rolls down the main road behind the car from GO. It keeps
+ * to a fixed timetable (so every run meets the same boulder): if it reaches
+ * the car, or the car falls or respawns before the chase is over, the run is
+ * crushed. The chase ends at a marker (the car has got away).
+ */
+export interface ChaseDef {
+  /** The marker where the car has got away. */
+  to: string;
+  /** Where the boulder's middle is along the main road (m) at GO and each second after. */
+  at: number[];
+  /** Its radius (m). */
+  r: number;
 }
 
 /** Roadside strips: what lines a stretch of road (kit.ts knows what each holds). */
@@ -131,6 +150,8 @@ export interface Dress {
   set?: [string, number, number, number, number?][];
   /** Placed in the studio: kit object, x, z, heading (degrees), lift off the ground (m). */
   objs?: [string, number, number, number, number][];
+  /** On the road itself: kit object, metres along the main road, offset to the right (m), and whether it smashes when hit (else it's solid). */
+  onRoad?: [string, number, number, boolean?][];
   /** Ground kept clear of scenery (under the studio's parts): x, z, radius. */
   keep?: [number, number, number][];
   /** false: no scenery but what's placed by hand. */
@@ -346,6 +367,8 @@ export interface Road {
   grav: number;
   /** Distance from the finish to the end of the road. */
   runout: number;
+  /** The boulder chase: where it ends (m along the main road), the timetable and the boulder's radius. */
+  chase?: { end: number; at: number[]; r: number };
   x0: number; x1: number; z0: number; z1: number;
   minY: number;
   dress?: Dress;
@@ -372,6 +395,12 @@ const ridge = (x: number, z: number, seed: number) => {
 /** The land of the map without any road: height and material (with the studio's edits). */
 export function landAt(L: LandDef, x: number, z: number): { h: number; mat: number } {
   const n = baseLand(L, x, z);
+  if (L.peaks && n.h > NONE) {
+    for (const [px, pz, ph, pr] of L.peaks) {
+      const q = ((x - px) * (x - px) + (z - pz) * (z - pz)) / (pr * pr);
+      if (q < 1) n.h += ph * (1 - q) * (1 - q);
+    }
+  }
   if (!L.sculpt || n.h <= NONE) return n;
   const c = sculptOf(L.sculpt);
   const u = x / SCULPT, v = z / SCULPT, i = Math.floor(u), j = Math.floor(v), fu = u - i, fv = v - j;
@@ -754,6 +783,7 @@ export function buildRoad(def: RoadDef): Road {
     strands, segs, trails, grid, tgrid, gates, finish, land: L, grav: def.grav ?? 1, dress: def.dress,
     runout: main[main.length - 1].s - main[fi].s, x0, x1, z0, z1, minY, loops, pipes, lapLen: def.circuit ? main[main.length - 1].s : 0,
     roots, bridges, t: 0, haze: def.haze,
+    chase: def.chase ? { end: main[marks[def.chase.to] ?? 0].s, at: def.chase.at, r: def.chase.r } : undefined,
   };
 }
 
@@ -1026,7 +1056,7 @@ export function roadTerrain(road: Road, x: number, z: number): RoadGround {
         if (k > tw) { tw = k; te = hc - 0.03; }
         continue;
       }
-      if (q.d < hw + 0.6) onRoad = true;
+      if (q.d < hw + 0.6 && q.along >= 0 && q.along <= sg.len && !(sg.flags & (STILT | GAP | BRIDGE))) onRoad = true;
       if (sg.flags & STILT) {
         // On stilts: the land stays put, just kept clear below the deck.
         if (q.d < hw + 3 && hc - 3 < cap) cap = hc - 3;
@@ -1142,3 +1172,19 @@ export function roadNear(road: Road, x: number, z: number, max: number): { seg: 
 
 /** A random number 0..1 from integers (for laying out scenery). */
 export const rnd = (a: number, b: number, salt: number) => hash(a, b, salt);
+
+/** Where the boulder's middle is along the main road (m), k steps after GO (60 a second). */
+export function boulderS(ch: { at: number[] }, k: number): number {
+  const at = ch.at, t = k / 60, i = Math.floor(t);
+  if (i < at.length - 1) return at[i] + (at[i + 1] - at[i]) * (t - i);
+  const n = at.length - 1;
+  return at[n] + (at[n] - at[n - 1]) * (t - n);
+}
+
+/** The main road's sample index at or just before metres s (from a guess, searching both ways). */
+export function mainIndex(main: Sample[], s: number, guess = 0): number {
+  let i = guess < 0 ? 0 : guess >= main.length ? main.length - 1 : guess;
+  while (i < main.length - 1 && main[i + 1].s <= s) i++;
+  while (i > 0 && main[i].s > s) i--;
+  return i;
+}

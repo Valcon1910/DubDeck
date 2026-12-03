@@ -823,6 +823,7 @@ function Play({ map, custom, home, practice, party }: { map: MapDef; custom?: Cu
     let g: Game;
     try {
       g = new Ctor(host.current!, map, { time: time.current, speed: speed.current, cps: cps.current, count: count.current, split: split.current }, {
+        onCrushed() { partyRef.current?.crushed?.(); },
         onFinish(ticks, inputs) {
           if (partyRef.current) { partyRef.current.finished(ticks); return; }
           clearLive();

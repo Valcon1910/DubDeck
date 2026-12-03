@@ -29,7 +29,7 @@ export function encodeCar(r: Race): string {
 }
 
 const num = (v: unknown, max = 1e7): v is number => typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= max;
-const PHASES: Phase[] = ["countdown", "running", "finished"];
+const PHASES: Phase[] = ["countdown", "running", "finished", "crushed"];
 
 /** A packet from another browser, checked field by field against a real car (anything odd: ignored). */
 export function decodeCar(s: string, like: Car): CarPacket | null {
@@ -61,6 +61,8 @@ export function applyCar(race: Race, p: CarPacket, now: number) {
   race.respawnAt = p.r;
   race.finishTicks = p.f;
   race.inputs.length = 0;
+  // A boulder chase is each player's own: their game says if it catches them.
+  race.chase = null;
   // Catch up (a packet is always a little old by the time it arrives).
   for (let n = 0; race.tick < now && n < 240; n++) step(race, p.i);
 }

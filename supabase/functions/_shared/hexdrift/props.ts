@@ -251,7 +251,7 @@ function roadProps(track: Track): Props {
     for (const p of comp.placed) {
       const d = comp.kit[p.o];
       if (!d || d.solid === false) continue;
-      const brk = open && !d.vista && p.o !== "stand" ? true : undefined;
+      const brk = p.brk || (open && !d.vista && p.o !== "stand") ? true : undefined;
       const rx = p.fz, rz = -p.fx;
       const x = p.x + rx * (d.cx ?? 0) + p.fx * (d.cz ?? 0), z = p.z + rz * (d.cx ?? 0) + p.fz * (d.cz ?? 0);
       if (d.round) list.push({ kind: "kit", kit: p.o, x, z, y: p.y, top: p.y + 0.3 + d.h, a: d.a, b: d.a, box: false, d: 0, v: p.v, brk });

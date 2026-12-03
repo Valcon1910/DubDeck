@@ -48,6 +48,8 @@ export type RoomMsg =
   | { k: "loaded"; id: string }
   | { k: "go"; id: string }
   | { k: "finish"; id: string; ticks: number }
+  /** Out of the race without finishing (caught by the boulder). */
+  | { k: "out"; id: string }
   /** The host closes a race: everyone in order. */
   | { k: "result"; id: string; order: string[] }
   | { k: "lobby" };
@@ -63,7 +65,7 @@ export function validMsg(m: unknown): RoomMsg | null {
   switch (o.k) {
     case "settings": return str(o.map) && mode && laps && (o.race === undefined || str(o.race)) ? o as RoomMsg : null;
     case "start": return str(o.map) && mode && laps && str(o.id) && emails(o.who) ? o as RoomMsg : null;
-    case "loaded": case "go": return str(o.id) ? o as RoomMsg : null;
+    case "loaded": case "go": case "out": return str(o.id) ? o as RoomMsg : null;
     case "finish": return str(o.id) && typeof o.ticks === "number" && Number.isInteger(o.ticks) && o.ticks > 0 && o.ticks < 1e7 ? o as RoomMsg : null;
     case "result": return str(o.id) && emails(o.order) ? o as RoomMsg : null;
     case "lobby": return o as RoomMsg;
