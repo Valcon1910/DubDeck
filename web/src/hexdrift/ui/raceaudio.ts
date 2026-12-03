@@ -35,7 +35,7 @@ export interface AudioState {
   boosting: boolean;
   surface: Surface;
   /** Racing, or still on the grid (revving allowed), or done. */
-  phase: "countdown" | "running" | "finished";
+  phase: "countdown" | "running" | "finished" | "crushed";
   /** Metres from the start line (for the crowd). */
   fromStart: number;
   /** Speed lost into a wall this frame (m/s): a grinding scrape while it lasts. */

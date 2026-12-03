@@ -151,9 +151,13 @@ export const ALL_MAPS: MapDef[] = [
     id: "jungle-vertigo", name: "Jungle Vertigo", biome: "jungle", difficulty: "Expert",
     blurb: "A dirt track carved through the rainforest. Giant roots that throw you into the air, moss that steals your grip mid-corner, rope bridges swinging over the gorges and mist that hides the apex. Up in the canopy, a tree colony's plank walkways cut the corner, if you can stay on them.",
     road: {
-      land: { kind: "plain", seed: 47, base: 10, amp: 40, scale: 340, fall: 30, shoulder: 0.2, mat: 1 },
-      start: [0, 0, 20, 0], bank: 5,
-      route: "H5 Mdirt X+ S50 B S140 C L50/60 S40 K1.2 S60 Mmoss R110/26 Mdirt S30 U8 S70 L70/40 @a S40 Y50/5 S40 R40/60 S30 Mmoss L120/24 Mdirt S40 K1.2 S40 R150/22 S30 U6 S50 Mmoss L90/26 @b Mdirt S70 D10 S80 C K1.2 S60 B S100 J4 S20 G30/-3 S60 R60/45 Mmoss L80/30 Mdirt S50 Y70/7 S40 C U8 S60 R120/26 S40 K1.2 S40 K1.2 S60 Mmoss L100/28 Mdirt S50 D8 S90 B S120 Y60/6 S40 C L60/40 R60/40 S60 Mmoss R130/24 Mdirt S60 B S140 F",
+      land: { kind: "plain", seed: 47, base: 55, amp: 40, scale: 340, fall: 30, shoulder: 0.2, mat: 1, peaks: [[0, 0, 85, 1100], [-600, 450, 25, 300], [-930, 1180, 40, 260]] },
+      start: [0, 0, 150, 0], bank: 5,
+      route: "H6 Mdirt X+ S40 D3 S60 K1.2 S40 D8 R70/45 S30 D6 S90 L60/40 D6 S50 J3 S30 G22/-4 S40 D8 R90/38 S40 Y60/6 S30 D6 L50/50 R50/50 D6 S80 K1.2 S30 K1.2 D8 S80 L110/34 S40 D6 S60 J3 S30 G26/-5 S50 Mmoss D8 R70/50 Mdirt S60 D6 L45/60 S80 D10 S100 J5 S50 @esc G44/-10 T+ S60 R60/50 S50 L70/45 D4 S60 R40/60 S40 U6 S80 U8 S70 T- S40 C S30 U8 S70 L70/40 @a S40 Y50/5 S40 R40/60 S30 Mmoss L120/24 Mdirt S40 K1.2 S40 R150/22 S30 U6 S50 Mmoss L90/26 @b Mdirt S70 D10 S80 C K1.2 S60 B S100 J4 S20 G30/-3 S60 R60/45 Mmoss L80/30 Mdirt S50 Y70/7 S40 C U8 S60 R120/26 S40 K1.2 S60 B S140 F",
+      // The boulder: it breaks loose behind the start and rolls down the canyon
+      // after you (its timetable: a fast run 1.8 s behind) until the leap
+      // through the waterfall.
+      chase: { to: "esc", r: 6, at: [-45, -31.1, 1.5, 11, 30, 57, 92.5, 130, 168.5, 211.5, 257, 303.5, 345.7, 388.4, 433.3, 477.4, 518.9, 557.2, 600.1, 645.6, 693.3, 741.7, 789.7, 835.8, 884.3, 926.8, 968.3, 1005.8, 1043.5, 1081.6, 1122.6, 1167.7, 1213.2, 1257.7, 1297.6, 1336.7, 1379.7, 1425.5, 1475.3, 1525.3, 1576.3, 1631.3, 1684.4, 1730.8, NaN] },
       alts: [
         // The treetop colony: off the road and up the bank on a dirt trail, then
         // plank walkways up into the canopy, rope bridges between the trees (no

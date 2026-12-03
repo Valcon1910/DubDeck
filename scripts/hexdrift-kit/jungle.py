@@ -833,6 +833,182 @@ def chevron(name, way):
     obj(name)
 
 
+# ── The boulder chase ───────────────────────────────────────────────────────
+def rock_ball(material, c, r, rnd, sub, rough=0.12, sy=1.0):
+    """A lumpy rock: an icosphere pushed in and out by a few smooth waves."""
+    bm = bmesh.new()
+    bmesh.ops.create_icosphere(bm, subdivisions=sub, radius=1)
+    w = [(rnd.uniform(-1, 1), rnd.uniform(-1, 1), rnd.uniform(-1, 1), rnd.uniform(2, 5), rnd.uniform(0, 6)) for _ in range(5)]
+    for v in bm.verts:
+        x, y, z = v.co.x, v.co.z, -v.co.y
+        k = 1.0
+        for a, b, cc, f, ph in w:
+            k += rough / len(w) * 2 * math.sin(f * (a * x + b * y + cc * z) + ph)
+        v.co = G(c[0] + x * r * k, c[1] + y * r * k * sy, c[2] + z * r * k)
+    return smooth(link(bm, material), 55)
+
+
+def rolling_stone(name):
+    """The great round temple stone that rolls after you: rough granite, a
+    carved band of glyph blocks round it, a jade eye, moss in its hollows.
+    Its middle is at y = 0 (the game rolls it about there); radius 6."""
+    rnd = random.Random(70)
+    r = 6.0
+    rock_ball("stone2", (0, 0, 0), r, rnd, 2 if far() else 4, 0.06)
+    n = 8 if far() else 16
+    for k in range(n):
+        a = 2 * math.pi * k / n
+        box("stone3" if k % 2 else "stone", (math.cos(a) * (r - 0.05), 0, math.sin(a) * (r - 0.05)), (2.0, 1.7, 0.5), 0.08 if not far() else 0, yaw=math.pi / 2 - a)
+    if not far():
+        # A carved eye on each side, and the cracks of its long fall.
+        for sd in (-1, 1):
+            cyl("jade", (0, 0, sd * (r - 0.15)), 1.1, 0.5, 16, axis="z")
+            cyl("dark", (0, 0, sd * (r + 0.05)), 0.45, 0.3, 12, axis="z")
+        for k in range(14):
+            a, b = rnd.uniform(0, 6.28), rnd.uniform(-1.1, 1.1)
+            ball("moss" if k % 3 else "moss2", (math.cos(a) * math.cos(b) * r * 0.97, math.sin(b) * r * 0.97, math.sin(a) * math.cos(b) * r * 0.97), 0.8 + rnd.random() * 0.9, 1, 0.45)
+    obj(name)
+
+
+def smash_hut(name):
+    """A flimsy bamboo stall right on the road: posts, a slatted counter and a
+    thatched roof, baskets of fruit. Smashed to pieces when hit."""
+    rnd = random.Random(71)
+    for x in (-1.9, 1.9):
+        for z in (-1.4, 1.4):
+            cyl("bamboo2", (x, 1.7, z), 0.1, 3.4, 6)
+    box("bamboo", (0, 1.0, 1.4), (3.9, 0.1, 0.5))
+    box("plank3", (0, 0.5, 1.4), (3.8, 1.0, 0.08))
+    for k in range(4 if not far() else 2):
+        box("thatch" if k % 2 else "thatch2", (0, 3.4 + k * 0.28, 0), (4.6 - k * 1.0, 0.3, 3.6 - k * 0.8), 0.05 if not far() else 0)
+    if not far():
+        for k in range(5):
+            x = -1.5 + k * 0.75
+            cyl("thatch2", (x, 1.2, 1.4), 0.3, 0.35, 8)
+            ball(["flower2", "flowery", "banana", "flower", "berry"][k], (x, 1.45, 1.4), 0.24, 1, 0.8)
+        for k in range(3):
+            box("canvas_r" if k % 2 else "canvas_y", (-1.2 + k * 1.2, 2.9, 1.85), (1.1, 0.6, 0.03))
+    obj(name)
+
+
+def smash_crates(name):
+    """A pile of supply crates and a barrel blocking a lane."""
+    rnd = random.Random(72)
+    spots = [(-0.9, 0.5, 0, 1.0), (0.3, 0.5, 0.1, 1.0), (-0.3, 1.5, 0, 0.95), (1.2, 0.4, -0.4, 0.8), (0.5, 1.4, -0.1, 0.8)]
+    for k, (x, y, z, w) in enumerate(spots if not far() else spots[:3]):
+        box("plank" if k % 2 else "plank2", (x, y, z), (w, w, w), 0.04 if not far() else 0, yaw=rnd.uniform(-0.3, 0.3))
+        if not far():
+            box("plank3", (x, y, z + w / 2 + 0.01), (w * 0.9, 0.12, 0.02), 0, yaw=0)
+    cyl("plank3", (-1.6, 0.55, 0.3), 0.42, 1.1, 10)
+    if not far():
+        cyl("trim", (-1.6, 0.9, 0.3), 0.44, 0.08, 10)
+        cyl("trim", (-1.6, 0.2, 0.3), 0.44, 0.08, 10)
+    obj(name)
+
+
+def smash_fence(name):
+    """A bamboo barricade across half the road: sharpened stakes lashed to
+    rails, leaning outward. 5 m long."""
+    rnd = random.Random(73)
+    n = 6 if far() else 13
+    for k in range(n):
+        x = -2.4 + 4.8 * k / (n - 1)
+        h = 1.9 + rnd.random() * 0.6
+        tube("bamboo" if k % 2 else "bamboo2", [(x, 0, 0), (x, h, 0.35)], 0.09, 5)
+        if not far():
+            cyl("bamboo2", (x, h + 0.15, 0.38), 0.09, 0.3, 5, r1=0.0)
+    for y in (0.6, 1.4):
+        box("rope", (0, y, 0.12 if y < 1 else 0.22), (5.0, 0.12, 0.12))
+    obj(name)
+
+
+def falls_cliff(name):
+    """The cliff the river pours over, with the mouth of the cave at its foot:
+    jagged rock 70 m wide and 40 m high (its face at z = 0, toward +z), the
+    road's way into the cave (18 m wide, 11 high) in the middle. Vines and moss
+    hang down; the lip the water spills from is dark and wet."""
+    rnd = random.Random(74)
+    W, H, HW, HH = 35.0, 40.0, 9.0, 11.0
+    cols = 8 if far() else 18
+    for i in range(cols):
+        x0 = -W + 2 * W * i / cols
+        x1 = x0 + 2 * W / cols
+        xm = (x0 + x1) / 2
+        dz = rnd.uniform(-2.5, 1.0)
+        top = H + rnd.uniform(-5, 4) - (abs(xm) / W) ** 2 * 12
+        if abs(xm) < HW + 1.0:
+            # Over the cave mouth: a lintel of rock.
+            box("stone2" if i % 2 else "stone", (xm, (HH + top) / 2, -10 + dz), (x1 - x0 + 0.6, top - HH, 20), 0)
+        else:
+            box("stone2" if i % 2 else "stone", (xm, top / 2 - 4, -10 + dz), (x1 - x0 + 0.6, top + 8, 20), 0)
+    # Boulders and ledges along the face (rough, not a flat wall).
+    for k in range(14 if far() else 40):
+        x = rnd.uniform(-W, W)
+        if abs(x) < HW + 2:
+            y = rnd.uniform(HH + 2, H - 2)
+        else:
+            y = rnd.uniform(0, H - 4)
+        rock_ball("stone2" if k % 3 else "stone3", (x, y, rnd.uniform(-1.5, 0.8)), rnd.uniform(2.0, 4.5), rnd, 1 if far() else 2, 0.15, 0.8)
+    # The mouth: rocks framing it.
+    for k in range(10 if not far() else 5):
+        t = k / 9
+        a = math.pi * t
+        rock_ball("stone3", (math.cos(a) * (HW + 1.5), HH * math.sin(a) * 0.95 + 0.5, 0.6), 2.2, rnd, 1 if far() else 2, 0.2)
+    # The wet lip where the river goes over.
+    box("dark", (0, H + 0.6, 0.2), (16, 1.6, 3), 0)
+    if not far():
+        for k in range(16):
+            x = rnd.uniform(-W, W)
+            if abs(x) < 9: continue
+            ball("moss" if k % 2 else "leaf3", (x, rnd.uniform(6, H), 0.8), rnd.uniform(1.2, 2.6), 1, 0.5)
+            liana((x, rnd.uniform(14, H), 1.2), rnd.uniform(5, 12), rnd, sway=0.2)
+        for k in range(6):
+            crown((rnd.uniform(-W, W), H + 2, rnd.uniform(-14, -2)), 5, ["leaf", "leaf3", "leaf2"], 2, rnd, 0.5)
+    obj(name)
+
+
+def cave_exit(name):
+    """Where the road comes up out of the cave: a ragged rock arch, ferns and
+    roots over it (it faces +z, the way out; the road runs through x = 0)."""
+    rnd = random.Random(75)
+    HW, HH = 8.5, 9.5
+    n = 9 if far() else 15
+    for k in range(n):
+        a = math.pi * k / (n - 1)
+        rock_ball("stone2" if k % 2 else "stone", (math.cos(a) * (HW + 1.6), math.sin(a) * HH + 0.3, rnd.uniform(-1, 1)), 2.6 + rnd.random(), rnd, 1 if far() else 2, 0.2)
+    rock_ball("stone", (0, HH + 3.5, -1), 6, rnd, 1 if far() else 2, 0.15, 0.6)
+    if not far():
+        for k in range(6):
+            ball("moss" if k % 2 else "fern", (rnd.uniform(-9, 9), HH + 4 + rnd.random() * 2, rnd.uniform(-2, 2)), 1.6, 1, 0.5)
+            liana((rnd.uniform(-8, 8), HH + 1, 1.5), rnd.uniform(3, 6), rnd, sway=0.2)
+    obj(name)
+
+
+def crystals(name):
+    """Glowing crystals growing out of a cave wall (toward -x: it's placed on
+    the road's right-hand wall facing in; the game turns it for the left)."""
+    rnd = random.Random(76)
+    rock_ball("stone2", (0.3, 0, 0), 1.0, rnd, 1, 0.2, 0.8)
+    for k in range(6 if not far() else 3):
+        a = rnd.uniform(-0.9, 0.9)
+        b = rnd.uniform(-0.6, 0.9)
+        L = rnd.uniform(0.9, 2.0)
+        base = (-0.2, rnd.uniform(-0.4, 0.4), rnd.uniform(-0.5, 0.5))
+        tip = (base[0] - math.cos(a) * L, base[1] + math.sin(b) * L, base[2] + math.sin(a) * L * 0.6)
+        tube("lamp" if k % 2 else "jade", [base, tip], 0.16 + rnd.random() * 0.1, 5)
+    obj(name)
+
+
+def stalag(name):
+    """Stalagmites: a cluster of pale stone spikes on the cave floor."""
+    rnd = random.Random(77)
+    for k in range(5 if not far() else 3):
+        x, z = rnd.uniform(-0.9, 0.9), rnd.uniform(-0.9, 0.9)
+        h = rnd.uniform(1.2, 3.6)
+        cyl("stone3" if k % 2 else "stone", (x, h / 2, z), rnd.uniform(0.25, 0.5), h, 7, r1=0.03)
+    obj(name)
+
+
 # ── Build ────────────────────────────────────────────────────────────────────
 def build():
     kapok("kapok_a", 34, 1)
@@ -872,6 +1048,14 @@ def build():
     stand("stand", 30)
     chevron("chevron_r", 1)
     chevron("chevron_l", -1)
+    rolling_stone("rolling_stone")
+    smash_hut("smash_hut")
+    smash_crates("smash_crates")
+    smash_fence("smash_fence")
+    falls_cliff("falls_cliff")
+    cave_exit("cave_exit")
+    crystals("crystals")
+    stalag("stalag")
 
 
 build_both(build)
