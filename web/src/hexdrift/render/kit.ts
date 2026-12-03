@@ -338,6 +338,8 @@ export function setKitDetail(level: "low" | "medium" | "high") { detail = KIT_DE
 export interface KitView {
   /** Moves traffic and picks what to draw for this camera. */
   update(dt: number, cam: THREE.Camera): void;
+  /** Hides (or shows again) the object o standing nearest (x, z): smashed scenery. */
+  hide(o: string, x: number, z: number, show: boolean): void;
   /** Settles once the kit's models are in (or failed to load). */
   ready: Promise<unknown>;
   dispose(): void;
@@ -349,8 +351,9 @@ export function buildKit(group: THREE.Group, road: Road, night: boolean, sky: TH
   const geos: THREE.BufferGeometry[] = [];
   const mats: THREE.Material[] = [];
   let live: ((dt: number, cam: THREE.Camera) => void) | null = null;
+  let hide: KitView["hide"] = () => {};
   let gone = false;
-  if (!c) return { update() {}, ready: Promise.resolve(), dispose() {} };
+  if (!c) return { update() {}, hide() {}, ready: Promise.resolve(), dispose() {} };
 
   const sg = streets(c, road, night);
   if (sg) {
@@ -401,6 +404,9 @@ export function buildKit(group: THREE.Group, road: Road, night: boolean, sky: TH
       sets.push({ near, far, block, mats: M, xz: XZ, big, core, r: g.r, boats: BOATS[o] ? list : undefined });
     }
     const boatSets = sets.filter((s) => s.boats);
+    const named = new Map<string, Set>();
+    [...byObj.keys()].filter((o) => kit.get(o)).forEach((o, i) => named.set(o, sets[i]));
+    const kept = new Map<string, Float32Array>();
 
     // ── Rope bridges: a stretch of plank deck per road step, rolled and swung with the race's clock ──
     const deckGeo = kit.get("bridge_deck");
@@ -558,6 +564,26 @@ export function buildKit(group: THREE.Group, road: Road, night: boolean, sky: TH
       }
     };
     const counts = tMesh.map(() => ({ n: 0, f: 0 }));
+    hide = (o, x, z, show) => {
+      const st = named.get(o);
+      if (!st) return;
+      let bi = -1, bd = 64;
+      for (let i = 0; i < st.xz.length / 2; i++) {
+        const d = (st.xz[i * 2] - x) ** 2 + (st.xz[i * 2 + 1] - z) ** 2;
+        if (d < bd) { bd = d; bi = i; }
+      }
+      if (bi < 0) return;
+      const k = `${o}:${bi}`;
+      if (!show) {
+        if (!kept.has(k)) kept.set(k, st.mats.slice(bi * 16, bi * 16 + 16));
+        st.mats.fill(0, bi * 16, bi * 16 + 16);
+      } else {
+        const m = kept.get(k);
+        if (m) { st.mats.set(m, bi * 16); kept.delete(k); }
+      }
+      // Picked again next frame.
+      wait = 0;
+    };
     live = (dt, cam) => {
       clock += dt;
       wait -= dt;
@@ -615,6 +641,7 @@ export function buildKit(group: THREE.Group, road: Road, night: boolean, sky: TH
 
   return {
     update(dt, cam) { live?.(dt, cam); },
+    hide: (o, x, z, show) => hide(o, x, z, show),
     ready: ready.catch(() => {}),
     dispose() {
       gone = true;
