@@ -5,7 +5,7 @@
 // record checks on the server later).
 import { clamp, datan2, dcos, dsin } from "./math.ts";
 import { CELL, DIRV, groundAt, HALF_W, heightAlong, key, local, CURVE_IN, CURVE_OUT, LEVEL, THICK, WALL_H, WALL_T, yawOf, type Piece, type Spot, type Track } from "./track.ts";
-import { waterAt, boulderS, loopAxes, loopLean, loopPoint, loopProbe, pipeAxes, pipeFloor, pipePoint, pipeProbe, pipeTop, roadSolids, type Loop, type Pipe } from "./road.ts";
+import { waterAt, boulderS, loopAxes, loopPoint, loopProbe, pipeAxes, pipeFloor, pipePoint, pipeProbe, pipeTop, roadSolids, type Loop, type Pipe } from "./road.ts";
 import { hitParts, type Mat } from "./parts.ts";
 import { NO_GROUND, terrainAt } from "./terrain.ts";
 import { hitSolids } from "./props.ts";
@@ -226,8 +226,6 @@ export function step(r: Race, byte: number) {
       if (a0 < 0 && a1 >= 0 && lat > -L.hw && lat < L.hw && car.y - L.y < 2 && L.y - car.y < 2) {
         car.loop = i; car.load = GRAVITY * r.track.grav;
         car.tx = dsin(car.yaw); car.ty = 0; car.tz = dcos(car.yaw);
-        // The loop leans sideways a little: the road's straight ahead is its straight ahead.
-        turn(car, -loopLean(L));
         stickLoop(car, L, a1 / L.r, lat);
         return;
       }
@@ -321,14 +319,6 @@ const TAU = 6.283185307179586;
 // hold it, and that push is its grip: too slow over the top and it lets go
 // and falls. Off its sides there's nothing. It's solid from behind too.
 
-/** Turns the car's heading and velocity about its normal (radians, + to the left). */
-function turn(car: Car, a: number) {
-  const c = dcos(a), s = dsin(a), nx = car.nx, ny = car.ny, nz = car.nz;
-  const rot = (x: number, y: number, z: number) => [x * c + (ny * z - nz * y) * s, y * c + (nz * x - nx * z) * s, z * c + (nx * y - ny * x) * s];
-  [car.tx, car.ty, car.tz] = rot(car.tx, car.ty, car.tz);
-  [car.vx, car.vy, car.vz] = rot(car.vx, car.vy, car.vz);
-}
-
 /** Puts the car on loop L at (th, l): on its surface, moving along it, facing the way it was. */
 function stickLoop(car: Car, L: Loop, th: number, l: number) {
   const [x, y, z] = loopPoint(L, th, l);
@@ -344,13 +334,12 @@ function loopStep(r: Race, steer: number, gas: boolean, brake: boolean, drift: b
   const px = car.x, pz = car.z;
   car.vx = vx; car.vy = vy; car.vz = vz;
   let [th, l] = loopProbe(L, x, y, z, car.ls / L.r);
-  // Its ends lie flat on the road: rolling out (either way) is back on it.
+  // Its ends lie flat on the road, level with it: rolling out (either way) is
+  // just driving on, at the speed and the way it's going.
   const A = loopAxes(L, th < 0 ? 0 : th > TAU ? TAU : th);
   const va = vx * A[3] + vy * A[4] + vz * A[5];
-  if (th >= TAU || th < 0 || (th > TAU - 0.2 && va > 0) || (th < 0.2 && va < 0)) {
-    car.x = x; car.y = L.y; car.z = z; car.vy = 0;
-    car.nx = 0; car.ny = 1; car.nz = 0;
-    turn(car, loopLean(L));
+  if (th >= TAU || th < 0) {
+    car.x = x; car.y = y; car.z = z;
     unstick(car, true);
     gates(r, px, pz);
     return;
@@ -521,8 +510,8 @@ function pipeStep(r: Race, steer: number, gas: boolean, brake: boolean, drift: b
   if (s < 0 || u < 0 || u > P.len) {
     // Down off the wall: onto the road, or over the gap into the drop.
     car.x = x; car.y = y; car.z = z;
+    // (Its foot is level with the road: no step, it just drives on.)
     const road = (u < 0 || u > P.len || pipeFloor(P, u)) && y - P.y < 0.6;
-    if (road) { car.y = P.y; car.vy = 0; }
     unstick(car, road);
     gates(r, px, pz);
     return;

@@ -2,7 +2,7 @@
 // be finished and sets the medal times; the learning AI that checks
 // community maps later starts from it. Deterministic like the rest.
 import { dcos, dsin, clamp } from "./math.ts";
-import { pipeAxes, pipeTop, RING } from "./road.ts";
+import { loopAxes, pipeAxes, pipeTop, RING } from "./road.ts";
 const TAU = 6.283185307179586;
 import { newRace, pack, step, COUNTDOWN, HZ, type Race } from "./race.ts";
 import type { Track } from "./track.ts";
@@ -41,7 +41,12 @@ export function botInput(r: Race, at: { i: number }, tune: BotTuning = DEFAULT_B
   }
   at.i = best;
   // Loops: flat out, kept to the middle.
-  if (car.loop >= 0) return pack({ steer: clamp(-car.ll * 0.3, -1, 1), gas: true, brake: false, drift: false, respawn: false });
+  if (car.loop >= 0) {
+    // Toward the middle, easing off as it gets there (no weaving into the rails).
+    const L = track.road!.loops[car.loop], A = loopAxes(L, car.ls / L.r);
+    const vr = car.vx * A[6] + car.vy * A[7] + car.vz * A[8];
+    return pack({ steer: clamp(-(car.ll * 0.25 + vr * 0.12), -1, 1), gas: true, brake: false, drift: false, respawn: false });
+  }
   // Wall rides: up onto the wall before the road runs out, ride it over the
   // gap, and back down once the road is there again.
   if (car.pipe >= 0) {
@@ -75,12 +80,14 @@ export function botInput(r: Race, at: { i: number }, tune: BotTuning = DEFAULT_B
     return pack({ steer: clamp(P.w * (want - vo) / e * 8, -1, 1), gas: ve < 52, brake: ve > 52 + 4, drift: false, respawn: false });
   }
   for (const L of track.road?.loops ?? []) {
-    const along = (car.x - L.x) * L.fx + (car.z - L.z) * L.fz, lat = (car.x - L.x) * L.rx + (car.z - L.z) * L.rz;
+    // The road's way into it (the loop itself stands turned a little).
+    const hx = dsin(L.yaw), hz = dcos(L.yaw);
+    const along = (car.x - L.x) * hx + (car.z - L.z) * hz, lat = (car.x - L.x) * -hz + (car.z - L.z) * hx;
     if (along > -90 && along < 0 && lat > -L.hw - 3 && lat < L.hw + 3 && car.grounded) {
       const fx = dsin(car.yaw), fz = dcos(car.yaw);
       // Aim at the loop's foot, straight on.
       const aim = clamp(-along * 0.5, 6, 40);
-      const ax = L.x + L.fx * aim - car.x, az = L.z + L.fz * aim - car.z;
+      const ax = L.x + hx * aim - car.x, az = L.z + hz * aim - car.z;
       const l = Math.sqrt(ax * ax + az * az) || 1;
       const cross = (fz * ax - fx * az) / l;
       return pack({ steer: clamp(-cross * 2.4, -1, 1), gas: true, brake: false, drift: false, respawn: false });
