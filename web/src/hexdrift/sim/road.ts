@@ -202,8 +202,6 @@ const LTAU = 6.283185307179586;
 /** How far a loop has drifted sideways at `th`: evenly all the way round (a helix, which a car follows straight). */
 const loopSide = (L: Loop, th: number) => L.off * th / LTAU;
 
-/** The angle (radians, toward the right) between the road's way and the loop's way round, in and out. */
-export const loopLean = (L: Loop) => datan2(L.off / LTAU, L.r);
 
 /** The low rails along both edges of a loop (they hold the car in). */
 export const LOOP_RAIL = 1.1;
@@ -655,10 +653,16 @@ export function buildRoad(def: RoadDef): Road {
     else if (c === "O") {
       const [r, o] = rest.split("/").map(num);
       if (r < LOOP_R[0] || r > LOOP_R[1]) throw new Error(`Bad loop ${tok}`);
-      const fx = dsin(yaw), fz = dcos(yaw), off = o === undefined ? 2 * hw + 4 : o < 2 * hw + 2 ? 2 * hw + 2 : o > 80 ? 80 : o;
-      loops.push({ x, y, z, yaw, fx, fz, rx: -fz, rz: fx, r, hw, off });
+      const hx = dsin(yaw), hz = dcos(yaw), off = o === undefined ? 2 * hw + 4 : o < 2 * hw + 2 ? 2 * hw + 2 : o > 80 ? 80 : o;
+      // The loop stands turned a little (its lean), so the way round it
+      // leaves the road straight ahead and comes back down onto the road
+      // beyond pointing the same way: a car drives in and out of it with
+      // nothing turning it. Its axis leans forward by the same angle.
+      const lean = datan2(off / LTAU, r), cl = dcos(lean), sl = dsin(lean);
+      const fx = hx * cl + hz * sl, fz = hz * cl - hx * sl, rx = -hz * cl + hx * sl, rz = hx * cl + hz * sl;
+      loops.push({ x, y, z, yaw, fx, fz, rx, rz, r, hw, off });
       main[main.length - 1].flags |= GAP | LOOPJ;
-      x += -fz * off; z += fx * off;
+      x += rx * off; z += rz * off;
       push();
     } else if (c === "Q") {
       const side = rest[0];
@@ -1112,7 +1116,7 @@ export function roadTerrain(road: Road, x: number, z: number): RoadGround {
   const list = road.tgrid.get(bkey(Math.floor(x / TB), Math.floor(z / TB)));
   let w = 0, tgt = 0, cut = 0, cutH = 0, isle = NONE, flushNear = false, cap = Infinity;
   // A trail has the last word on the land along it (outside the roads themselves).
-  let tw = 0, te = 0, onRoad = false;
+  let tw = 0, te = 0, td = Infinity, onRoad = false, edge = Infinity;
   if (list) {
     for (const sg of list) {
       const q = near(sg, x, z);
@@ -1122,9 +1126,11 @@ export function roadTerrain(road: Road, x: number, z: number): RoadGround {
       if (sg.flags & TRAIL) {
         const dt = q.d - hw;
         const k = dt <= 0 ? 1 : dt < 8 ? smooth(1 - dt / 8) : 0;
-        if (k > tw) { tw = k; te = hc - 0.03; }
+        // The nearest piece of trail sets its height (pieces overlap where it bends).
+        if (k > tw + 1e-9 || (k > tw - 1e-9 && q.d < td)) { tw = k; te = hc - 0.03; td = q.d; }
         continue;
       }
+      if (!(sg.flags & (GAP | BRIDGE | STILT)) && q.d - hw < edge) edge = q.d - hw;
       if (q.d < hw + 0.6 && q.along >= 0 && q.along <= sg.len && !(sg.flags & (STILT | GAP | BRIDGE))) onRoad = true;
       if (sg.flags & STILT) {
         // On stilts: the land stays put, just kept clear below the deck.
@@ -1180,6 +1186,9 @@ export function roadTerrain(road: Road, x: number, z: number): RoadGround {
     if (c < h) h = c;
     if (cut > 0.6) ravine = true;
   }
+  // Where the trail leaves a road it rises out of the road's edge over a few
+  // metres (no ledge to bump over).
+  if (edge < 6) tw *= edge <= 0.6 ? 0 : smooth((edge - 0.6) / 5.4);
   if (tw > 0 && !onRoad) {
     h += (te - h) * tw;
     if (tw > 0.5) { ravine = false; mat = MAT.dirt; }
