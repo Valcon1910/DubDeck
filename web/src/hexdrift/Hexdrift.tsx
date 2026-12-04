@@ -769,6 +769,7 @@ function Play({ map, custom, home, practice, party, watch }: { map: MapDef; cust
   const game = useRef<Game | null>(null);
   const controls = useRef<Controls | null>(null);
   const [over, setOver] = useState<Over>(null);
+  const [stale, setStale] = useState(false);
   useEffect(() => { setMusic("race", map.id); return () => { muffleMusic(false); setMusic("none"); }; }, [map.id]);
   const overRef = useRef<Over>(null);
   overRef.current = over;
@@ -798,7 +799,7 @@ function Play({ map, custom, home, practice, party, watch }: { map: MapDef; cust
   const watchRef = useRef(watch);
   const restart = useCallback(() => {
     if (partyRef.current) return;
-    setOver(null);
+    setOver(null); setStale(false);
     // (Watching someone else's run leaves your own run in progress alone.)
     if (!watchRef.current) { clearLive(); bootLive = null; }
     game.current?.restart();
@@ -832,12 +833,15 @@ function Play({ map, custom, home, practice, party, watch }: { map: MapDef; cust
     try {
       g = new Ctor(host.current!, map, { time: time.current, speed: speed.current, cps: cps.current, count: count.current, split: split.current }, {
         onCrushed() { partyRef.current?.crushed?.(); },
+        onWatchOut() { setStale(true); },
         onFinish(ticks, inputs) {
           if (partyRef.current) { partyRef.current.finished(ticks); return; }
+          // Someone else's run played back: nothing is kept (and your own run in progress stays).
+          if (watch) { setOver({ ticks, best: null, isBest: false }); return; }
           clearLive();
           bootLive = null;
-          // A practice run from part way along, or someone else's run played back: nothing is kept.
-          if (practice || watch) { setOver({ ticks, best: null, isBest: false }); return; }
+          // A practice run from part way along: nothing is kept.
+          if (practice) { setOver({ ticks, best: null, isBest: false }); return; }
           if (cmRef.current) {
             const prev = myTime();
             const res = finishOn(cmRef.current, ticks, inputs);
@@ -1018,10 +1022,11 @@ function Play({ map, custom, home, practice, party, watch }: { map: MapDef; cust
           {gaming && <p className="hx-dim hx-small">Gaming Mode is on: hold its button for 3 seconds to turn it off.</p>}
         </div></div>
       )}
-      {watch && over && typeof over === "object" && (
+      {watch && ((over && typeof over === "object") || stale) && (
         <div className="hx-over"><div className="hx-panel">
           <h2>{watch.name}</h2>
           <p className="hx-dim">{map.name} · <MedalIcon m={medalFor({ ...map, medals }, watch.ticks)} size={13} /> {formatTime(watch.ticks)}</p>
+          {stale && <p className="hx-dim">This run was set on an earlier version of the map, so it can't be replayed here.</p>}
           <div className="hx-row">
             <button type="button" className="hx-btn" onClick={restart} autoFocus>Watch again</button>
             <a className="hx-btn hx-btn-main" href={`#/hexdrift/${map.id}`} data-sound="confirm">Race it</a>

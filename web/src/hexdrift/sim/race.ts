@@ -4,7 +4,7 @@
 // record checks on the server later).
 import { clamp, datan2, dcos, dsin } from "./math.ts";
 import { CELL, DIRV, groundAt, HALF_W, heightAlong, key, local, CURVE_IN, CURVE_OUT, LEVEL, THICK, WALL_H, WALL_T, yawOf, type Piece, type Spot, type Track } from "./track.ts";
-import { boulderS, loopAxes, loopLean, loopPoint, loopProbe, pipeAxes, pipeFloor, pipePoint, pipeProbe, pipeTop, roadSolids, type Loop, type Pipe } from "./road.ts";
+import { waterAt, boulderS, loopAxes, loopLean, loopPoint, loopProbe, pipeAxes, pipeFloor, pipePoint, pipeProbe, pipeTop, roadSolids, type Loop, type Pipe } from "./road.ts";
 import { hitParts, type Mat } from "./parts.ts";
 import { NO_GROUND, terrainAt } from "./terrain.ts";
 import { hitSolids } from "./props.ts";
@@ -191,7 +191,8 @@ export function step(r: Race, byte: number) {
     car.offroad = false;
     if (g.piece) reached(r, g.piece);
   } else if (ter.h > NO_GROUND && car.y <= ter.h + (car.grounded && car.offroad ? 0.9 : 0.05)) {
-    if (ter.ravine && !(r.track.road?.land.sea !== undefined && ter.h < r.track.road.land.sea)) { respawn(r); return; }
+    const wl = r.track.road ? waterAt(r.track.road.land, car.x, car.z) : undefined;
+    if (ter.ravine && !(wl !== undefined && ter.h < wl)) { respawn(r); return; }
     if (py < ter.h - 0.9) {
       // Ran into a steep bank: stop at it.
       car.x = px; car.z = pz;
@@ -258,7 +259,7 @@ export function step(r: Race, byte: number) {
   }
   if (car.y < r.track.minY - 30) respawn(r);
   // Into the sea: the water doesn't hold the car up.
-  const sea = r.track.road?.land.sea;
+  const sea = r.track.road ? waterAt(r.track.road.land, car.x, car.z) : undefined;
   if (sea !== undefined && car.y < sea - 0.5 && car.loop < 0 && car.pipe < 0 && !groundAt(r.track, car.x, car.y, car.z, 0.3)) {
     car.sink = 1; car.grounded = false; car.offroad = false;
     car.land = Math.max(car.land, -car.vy);
@@ -513,7 +514,9 @@ function pipeStep(r: Race, steer: number, gas: boolean, brake: boolean, drift: b
   // Then find the wall again.
   const px = car.x, pz = car.z;
   car.vx = vx; car.vy = vy; car.vz = vz;
-  const [u, s, d] = pipeProbe(P, x, y, z);
+  let [u, s, d] = pipeProbe(P, x, y, z, car.ll);
+  // Round a ring and back to its foot: on round again (or off onto the road).
+  if (s >= TAU * P.R) s -= TAU * P.R;
   if (s < 0 || u < 0 || u > P.len) {
     // Down off the wall: onto the road, or over the gap into the drop.
     car.x = x; car.y = y; car.z = z;

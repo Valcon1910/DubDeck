@@ -49,6 +49,8 @@ export interface GameEvents {
   onPicture?(jpeg: string): void;
   /** Caught by the boulder: the run is over (solo restarts on its own a moment later). */
   onCrushed?(): void;
+  /** Watching a recorded run that doesn't finish here any more. */
+  onWatchOut?(): void;
 }
 
 export type IntroStage = "fly" | "car" | "done";
@@ -878,7 +880,12 @@ export class Game {
 
   private input(): number {
     if (this.race.phase !== "running") return 0;
-    if (this.watchInputs) return this.watchInputs[this.race.inputs.length] ?? 0;
+    if (this.watchInputs) {
+      const i = this.race.inputs.length;
+      // Their inputs ran out a second ago and the run hasn't finished: it was set on an older version of the map.
+      if (i === this.watchInputs.length + HZ) this.events.onWatchOut?.();
+      return this.watchInputs[i] ?? 0;
+    }
     if (this.autopilot) return botInput(this.race, this.botAt);
     // Through the leap cinematic the autopilot drives on into the cave (what it does is recorded like any input).
     if (this.fallsT >= 0) return botInput(this.race, this.leapBot);

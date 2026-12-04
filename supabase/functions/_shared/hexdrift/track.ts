@@ -5,7 +5,7 @@
 // physics fast and identical everywhere.
 
 import { buildParts, type Parts } from "./parts.ts";
-import { dcos, dsin } from "./math.ts";
+import { dcos, dsin, smooth } from "./math.ts";
 import { buildRoad, roadGround, type Road, type RoadDef } from "./road.ts";
 
 export const CELL = 20; // size of a grid cell
@@ -286,7 +286,20 @@ export function buildRoadTrack(def: RoadDef, theme: string): Track {
   const road = buildRoad(def);
   const main = road.strands[0].pts;
   const line: Track["line"] = [];
-  for (let i = 0; i < main.length; i += 2) line.push({ x: main[i].x, y: main[i].y, z: main[i].z });
+  // The middle of the road, swung round the rocks left standing on it (the autopilot's line).
+  const rocks = (def.dress?.onRoad ?? []).filter((o) => !o[3]);
+  for (let i = 0; i < main.length; i += 2) {
+    const p = main[i];
+    let off = 0;
+    for (const [, rs, lat] of rocks) {
+      const d = p.s - rs, k = d < -55 || d > 15 ? 0 : d < -30 ? smooth((d + 55) / 25) : d > 5 ? smooth((15 - d) / 10) : 1;
+      if (k > 0) off += k * (lat > 0.5 ? lat - 7 : lat < -0.5 ? lat + 7 : 4.5);
+    }
+    if (off > p.hw - 2) off = p.hw - 2;
+    if (off < 2 - p.hw) off = 2 - p.hw;
+    // Across the road the way the dressing measures it (lat + is (-dz, dx)).
+    line.push({ x: p.x - p.dz * off, y: p.y, z: p.z + p.dx * off });
+  }
   const s0 = main[0];
   return {
     pieces: [], cells: new Map(), checkpoints: road.gates.length, line, gaps: [], theme, road,

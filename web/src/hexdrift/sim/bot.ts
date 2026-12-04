@@ -2,7 +2,8 @@
 // be finished and sets the medal times; the learning AI that checks
 // community maps later starts from it. Deterministic like the rest.
 import { dcos, dsin, clamp } from "./math.ts";
-import { pipeAxes, pipeTop } from "./road.ts";
+import { pipeAxes, pipeTop, RING } from "./road.ts";
+const TAU = 6.283185307179586;
 import { newRace, pack, step, COUNTDOWN, HZ, type Race } from "./race.ts";
 import type { Track } from "./track.ts";
 
@@ -47,8 +48,18 @@ export function botInput(r: Race, at: { i: number }, tune: BotTuning = DEFAULT_B
     const P = track.road!.pipes[car.pipe], A = pipeAxes(P, car.ls, car.ll);
     const ve = car.vx * A[3] + car.vy * A[4] + car.vz * A[5];
     const up = car.vx * A[6] + car.vy * A[7] + car.vz * A[8];
-    const ride = car.ls < P.g1 ? 0.7 * P.R * Math.min(pipeTop(P, car.ls + ve * 0.3), 1.2) : -2;
-    const want = clamp((ride - car.ll) * 1.5, -14, 10);
+    let ride = car.ls < P.g1 ? 0.7 * P.R * Math.min(pipeTop(P, car.ls + ve * 0.3), 1.2) : -2;
+    if (P.peak >= RING) {
+      // A ring: climb as the wall allows, all the way round once it closes,
+      // then hold low on its foot until the road is back.
+      // Once round, timed to come back to its foot just before the ring opens again.
+      const a = P.g0 - 45, b = P.g1 - (P.g1 - P.g0) * 0.3;
+      const path = TAU * P.R * clamp((car.ls + ve * 0.2 - a) / (b - a), 0, 1) + 8;
+      const round = car.ls > (P.g0 + P.g1) / 2 && car.ll < P.R * 2;
+      const top = pipeTop(P, car.ls + ve * 0.35);
+      ride = car.ls > P.g1 + 4 || round ? -2 : top > TAU - 0.01 ? path : Math.min(path, 0.92 * P.R * top);
+    }
+    const want = P.peak >= RING ? clamp((ride - car.ll) * 2, -14, 34) : clamp((ride - car.ll) * 1.5, -14, 10);
     const e = ve > 10 ? ve : 10;
     return pack({ steer: clamp(P.w * (want - up) / e * 8, -1, 1), gas: true, brake: false, drift: false, respawn: false });
   }

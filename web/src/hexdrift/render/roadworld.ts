@@ -7,7 +7,7 @@ import * as THREE from "three";
 import { groundAt, type Track } from "../sim/track.ts";
 import { terrainAt } from "../sim/terrain.ts";
 import { buildLoops, buildParts, buildPipes } from "./parts.ts";
-import { BOOST, BRIDGE, FLUSH, GAP, hallRise, LOOPJ, landAt, tunnelInto, MAT, roadDist, STILT, TUN, WALL_H, WALL_T, WL, WR, THICK, type Road, type Sample } from "../sim/road.ts";
+import { BOOST, BRIDGE, FLUSH, GAP, hallRise, LOOPJ, landAt, tunnelInto, MAT, roadDist, STILT, TUN, WALL_H, WALL_T, waterAt, WL, WR, THICK, type Road, type Sample } from "../sim/road.ts";
 import { canopyFx } from "./jungle.ts";
 import { ROAD_LAMP_GLSL, roadLamps } from "./headlights.ts";
 import type { Biome, BiomeId } from "../maps.ts";
@@ -88,6 +88,7 @@ export const LOOKS: Partial<Record<BiomeId, Look>> = {
     skyTop: "#5f9fb8", skyHorizon: "#b9d4b0", skyLow: "#cfe0c4", sunDisc: "#fff6d8", clouds: 0.5, stars: 0,
     barrier: "armco", asphalt: "#4a4a44", line: "#efe6c8", centre: "#efe6c8", curbA: "#c8452e", curbB: "#efe6c8",
     dirt: "#6b5236", sand: "#9a8a5a", metal: "#8f95a8",
+    sea: { shallow: "#5fa88a", deep: "#1f4a46", opacity: 0.88 },
   },
   sky: {
     ground: ["#7ccf62", "#e8d9a8", "#8c7a68", "#ffffff", "#9a7a5a", "#bfe6ff", "#d8d4e8"], rock: "#8c7a68",
@@ -174,6 +175,14 @@ export function buildRoadWorld(track: Track, biome: Biome, id: BiomeId, lookIn?:
     jobs.push(() => { if (land && !dead) ground = terrainMesh(group, track, look, geos, mats, land); });
   }
   if (road.land.sea !== undefined && look.sea) jobs.push(() => water(group, road, look, geos, mats, time));
+  if (road.land.lakes && look.sea) for (const [x, z, r, lv] of road.land.lakes) {
+    jobs.push(() => {
+      const g = new THREE.CircleGeometry(r + 14, 56);
+      g.rotateX(-Math.PI / 2);
+      g.translate(x, lv, z);
+      water(group, road, look, geos, mats, time, g);
+    });
+  }
   roadSurface(group, road, look, geos, mats, time);
   buildLoops(group, road, geos, mats, look.asphalt, look.line);
   buildPipes(group, road, geos, mats, look.asphalt, look.line);
@@ -372,7 +381,7 @@ export function terrainData(track: Track, L: Look): TerrainData {
   }
   const pal = L.ground.map((c) => new THREE.Color(c));
   const rock = new THREE.Color(L.rock), c = new THREE.Color(), snow = new THREE.Color(L.ground[3]);
-  const sea = road.land.sea;
+  const lakes = road.land.lakes;
   for (let j = 0; j < nz; j++) {
     for (let i = 0; i < nx; i++) {
       const k = j * nx + i;
@@ -386,6 +395,7 @@ export function terrainData(track: Track, L: Look): TerrainData {
       c.lerp(rock, r);
       if (mt[k] === 3 && r > 0.2) c.lerp(snow, 0.25);
       // Under the sea: darker with depth.
+      const sea = lakes ? waterAt(road.land, xs[i], zs[j]) : road.land.sea;
       if (sea !== undefined && hs[k] < sea) c.lerp(pal[5], Math.min(1, (sea - hs[k]) / 6));
       // Wet sand right at the waterline.
       if (sea !== undefined && hs[k] >= sea && hs[k] < sea + 0.6 && mt[k] === 1) c.multiplyScalar(0.78);
@@ -510,11 +520,15 @@ function islandUndersides(group: THREE.Group, xs: number[], zs: number[], hs: Fl
 
 // ── The sea ─────────────────────────────────────────────────────────────────
 
-function water(group: THREE.Group, road: Road, L: Look, geos: THREE.BufferGeometry[], mats: THREE.Material[], time: { value: number }) {
+/** The sea (a plane at its level), or one lake (its own disc, `g`). */
+function water(group: THREE.Group, road: Road, L: Look, geos: THREE.BufferGeometry[], mats: THREE.Material[], time: { value: number }, lake?: THREE.BufferGeometry) {
   const cx = (road.x0 + road.x1) / 2, cz = (road.z0 + road.z1) / 2;
-  const g = new THREE.PlaneGeometry(6000, 6000, 1, 1);
-  g.rotateX(-Math.PI / 2);
-  g.translate(cx, road.land.sea!, cz);
+  let g = lake;
+  if (!g) {
+    g = new THREE.PlaneGeometry(6000, 6000, 1, 1);
+    g.rotateX(-Math.PI / 2);
+    g.translate(cx, road.land.sea!, cz);
+  }
   geos.push(g);
   const m = new THREE.MeshStandardMaterial({ color: L.sea!.deep, roughness: 0.18, metalness: 0.1, transparent: true, opacity: L.sea!.opacity });
   const sun = new THREE.Vector3(...L.sun).normalize();
