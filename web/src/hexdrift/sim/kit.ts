@@ -9,7 +9,7 @@
 // the layout comes only from the track: hashes and road geometry, with
 // only + - * / sqrt and Math.floor / Math.imul.
 import { dcos, dsin, hash } from "./math.ts";
-import { BRIDGE, GAP, landAt, MAT, roadDist, roadTerrain, STILT, TRAIL, TUN, WL, WR, type Road, type Sample, type Strip } from "./road.ts";
+import { BRIDGE, GAP, landAt, MAT, roadDist, roadTerrain, STILT, TRAIL, TUN, waterAt, WL, WR, type Road, type Sample, type Strip } from "./road.ts";
 
 /** An object of a kit: its solid footprint (half sizes across a and deep b, centre shift cx/cz in its own frame), height, and room kept clear in front. */
 export interface KitDef {
@@ -299,7 +299,7 @@ export function compose(road: Road): Composed | null {
     return { p: bp, d: Math.sqrt(bd) };
   };
   const sandAt = (x: number, z: number) => sea !== undefined && landAt(road.land, x, z).mat === MAT.sand;
-  const wetAt = (x: number, z: number) => sea !== undefined && landAt(road.land, x, z).h < sea + 0.3;
+  const wetAt = (x: number, z: number) => { const w = waterAt(road.land, x, z); return w !== undefined && landAt(road.land, x, z).h < w + 0.3; };
   /** Inside the space a wall ride or a loop sweeps through (kept clear, so nothing covers them). */
   const inStunt = (x: number, z: number) => {
     for (const P of road.pipes) {

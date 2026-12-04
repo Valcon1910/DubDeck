@@ -149,11 +149,13 @@ export const ALL_MAPS: MapDef[] = [
   },
   {
     id: "jungle-vertigo", name: "Jungle Vertigo", biome: "jungle", difficulty: "Expert",
-    blurb: "The temple stone breaks loose at the start and chases you down the gorge. Smash through the camps, jump the pits and find the waterfall before it finds you. Through the falls, a cave climbs back up into the rainforest: rope bridges, moss, mist and the treetop colony's walkways, if you can stay on them.",
+    blurb: "The temple stone breaks loose at the start and chases you down the gorge. Smash through the camps, jump the pits and find the waterfall before it finds you. Through the falls, a cave climbs back up into the rainforest: rope bridges, moss, mist and the treetop colony's walkways, if you can stay on them. Then the lakes: ride the walls over them, all the way round the ring, and mind the rocks and pits in between.",
     road: {
-      land: { kind: "plain", seed: 47, base: 55, amp: 40, scale: 340, fall: 30, shoulder: 0.2, mat: 1, peaks: [[0, 0, 85, 1100], [-600, 450, 25, 300], [-930, 1180, 40, 260]] },
+      land: { kind: "plain", seed: 47, base: 55, amp: 40, scale: 340, fall: 30, shoulder: 0.2, mat: 1, peaks: [[0, 0, 85, 1100], [-600, 450, 25, 300], [-930, 1180, 40, 260]],
+        // The lakes the wall rides carry you over (and round, at the ring).
+        lakes: [[-877.2, 2087.2, 48, 72], [-319.3, 2335.9, 58, 73], [-378.2, 2873.4, 48, 74]] },
       start: [0, 0, 150, 0], bank: 5,
-      route: "H6 Mdirt X+ S40 D3 S60 K1.2 S40 D8 R70/45 S30 D6 S90 L60/40 D6 S50 J3 S30 G22/-4 S40 D8 R90/38 S40 Y60/6 S30 D6 L50/50 R50/50 D6 S80 K1.2 S30 K1.2 D8 S80 L110/34 S40 D6 S60 J3 S30 G26/-5 S50 Mmoss D8 R70/50 Mdirt S60 D6 L45/60 S80 D10 S100 J5 S50 @esc G44/-10 T+ S60 R60/50 S50 L70/45 D4 S60 R40/60 S40 U6 S80 U8 S70 T- S40 C S30 U8 S70 L70/40 @a S40 Y50/5 S40 R40/60 S30 Mmoss L120/24 Mdirt S40 K1.2 S40 R150/22 S30 U6 S50 Mmoss L90/26 @b Mdirt S70 D10 S80 C K1.2 S60 B S100 J4 S20 G30/-3 S60 R60/45 Mmoss L80/30 Mdirt S50 Y70/7 S40 C U8 S60 R120/26 S40 K1.2 S60 B S140 F",
+      route: "H6 Mdirt X+ S40 D3 S60 K1.2 S40 D8 R70/45 S30 D6 S90 L60/40 D6 S50 J3 S30 G22/-4 S40 D8 R90/38 S40 Y60/6 S30 D6 L50/50 R50/50 D6 S80 K1.2 S30 K1.2 D8 S80 L110/34 S40 D6 S60 J3 S30 G26/-5 S50 Mmoss D8 R70/50 Mdirt S60 D6 L45/60 S80 D10 S100 J5 S50 @esc G44/-10 T+ S60 R60/50 S50 L70/45 D4 S60 R40/60 S40 U6 S80 U8 S70 T- S40 C S30 U8 S70 L70/40 @a S40 Y50/5 S40 R40/60 S30 Mmoss L120/24 Mdirt S40 K1.2 S40 R150/22 S30 U6 S50 Mmoss L90/26 @b Mdirt S60 D6 S60 C B S90 QR200/150 S40 K1.2 S40 L70/40 S30 J3 S20 G24/-2 S50 R60/45 S50 B S100 QL240/360 S60 C K1.2 S40 Mmoss R90/30 Mdirt S40 J4 S20 G34/-3 S50 Y70/7 S40 C B S90 QL200/150 S40 R90/40 S50 K1.2 S30 J3 S20 G26/-2 S60 B S140 F",
       // The boulder: it breaks loose behind the start and rolls down the canyon
       // after you (its timetable: a fast run 1.8 s behind) until the leap
       // through the waterfall.
@@ -166,9 +168,9 @@ export const ALL_MAPS: MapDef[] = [
           hw: 4, surf: "wood", stilts: true, bridges: [[0.534, 0.601, 6], [0.696, 0.784, 7]], boost: 0.824, jump: [0.905, 26, 1.5], room: 6 },
       ],
       // Thick mist or blinding sun right at the apex of a turn.
-      haze: [[377, "mist"], [922, "beam"], [1550, "mist"], [2232, "beam"], [2475, "beam"], [2605, "mist"], [3150, "beam"], [3520, "mist"]],
-      dress: { kit: "jungle", zones: [[0, 1709, "cliff", "cliff"], [2219, 2600, "forest", "forest"], [2600, 3200, "forest", "camp"], [3200, 3971, "forest", "forest"]],
-        set: [["temple", 3300, 1, 22]],
+      haze: [[377, "mist"], [922, "beam"], [1550, "mist"], [2232, "beam"], [2475, "beam"], [2605, "mist"], [3150, "beam"], [3520, "mist"], [4330, "mist"], [4760, "beam"]],
+      dress: { kit: "jungle", zones: [[0, 1709, "cliff", "cliff"], [2219, 2600, "forest", "forest"], [2600, 3200, "forest", "camp"], [3200, 5178, "forest", "forest"]],
+        set: [["temple", 5040, 1, 22]],
         // The temple the stone sits on, right behind the start.
         objs: [["temple", 0, -100, 0, 0]],
         // The stone's way down to the road: nothing standing in it.
@@ -176,9 +178,13 @@ export const ALL_MAPS: MapDef[] = [
         // Through the camps the stone flattens anything you leave standing; rocks to dodge.
         onRoad: [["smash_crates", 130, -3.5, true], ["smash_hut", 285, 3, true], ["smash_hut", 300, -3.5, true], ["boulder_a", 610, 4, false], ["boulder_a", 640, -4, false],
           ["smash_fence", 805, 0, true], ["boulder_a", 950, -4, false], ["smash_hut", 1010, 3.5, true], ["smash_crates", 1015, -3, true], ["smash_crates", 1260, 2.5, true],
-          ["smash_fence", 1480, 0, true], ["boulder_a", 1540, 4, false], ["smash_crates", 1590, -3, true], ["smash_crates", 1594, 3, true]] },
+          ["smash_fence", 1480, 0, true], ["boulder_a", 1540, 4, false], ["smash_crates", 1590, -3, true], ["smash_crates", 1594, 3, true],
+          // After the cave: rocks round the blind exits, a camp to smash through.
+          ["boulder_a", 3410, -3.5, false], ["boulder_a", 3440, 3.5, false], ["boulder_a", 3640, 0, false],
+          ["boulder_a", 4110, -3.5, false], ["boulder_a", 4135, 3.5, false], ["smash_hut", 4400, 3, true], ["smash_crates", 4405, -3, true],
+          ["boulder_a", 4820, -3.5, false], ["boulder_a", 4850, 3.5, false], ["boulder_a", 5060, 0, false]] },
     },
-    medals: { vortex: 5535, gold: 6048, silver: 6961, bronze: 8559 }, since: 9,
+    medals: { vortex: 7061, gold: 7716, silver: 8880, bronze: 10919 }, since: 9,
   },
   {
     id: "miami-storm", name: "Miami Storm", biome: "storm", difficulty: "Beginner",

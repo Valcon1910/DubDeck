@@ -55,6 +55,21 @@ export interface LandDef {
   sculpt?: Sculpt;
   /** Mountains added to the land: x, z, height (m), radius (m). */
   peaks?: [number, number, number, number][];
+  /** Lakes: x, z, radius (m) and water level. The ground dips into a bowl under them; deep water sends you back. */
+  lakes?: [number, number, number, number][];
+}
+
+/** The lakes' shores blend back into the land over this far. */
+const SHORE = 15;
+
+/** The water level at (x, z): the sea, a lake, or none. */
+export function waterAt(L: LandDef, x: number, z: number): number | undefined {
+  if (L.sea !== undefined) return L.sea;
+  if (L.lakes) for (const [lx, lz, r, lv] of L.lakes) {
+    const dx = x - lx, dz = z - lz;
+    if (dx * dx + dz * dz < (r + SHORE) * (r + SHORE)) return lv;
+  }
+  return undefined;
 }
 
 /** Terrain edits: [i, j, metres up] at grid points (i·SCULPT, j·SCULPT), and [i, j, material] painted there. */
@@ -255,11 +270,24 @@ export interface Pipe {
 export const PIPE_LEN = [40, 240] as const;
 export const PIPE_R = 10;
 
-/** How far round the wall reaches at `u` m along (radians): it rises out of the road, stands, then sinks back. */
+/** A ring: a wall ride that closes into a full circle (a tube) over its gap. */
+export const RING = Math.PI + 0.01;
+const TAU2 = 6.283185307179586;
+
+/**
+ * How far round the wall reaches at `u` m along (radians): it rises out of
+ * the road, stands, then sinks back. A ring stands as a roof (180°) over the
+ * road at its ends and closes into the full circle only over the gap, so
+ * nothing of it hangs into the road you drive in on.
+ */
 export function pipeTop(P: Pipe, u: number): number {
   const q = P.len * 0.18 < 36 ? P.len * 0.18 : 36;
   const e = u < P.len - u ? u : P.len - u;
-  return e <= 0 ? 0 : e >= q ? P.peak : P.peak * smooth(e / q);
+  if (P.peak < RING) return e <= 0 ? 0 : e >= q ? P.peak : P.peak * smooth(e / q);
+  const base = e <= 0 ? 0 : e >= q ? Math.PI : Math.PI * smooth(e / q);
+  const r = (P.g1 - P.g0) * 0.15, a = u - P.g0, b = P.g1 - u;
+  if (a <= 0 || b <= 0) return base;
+  return base + (P.peak - Math.PI) * smooth(a < r ? a / r : 1) * smooth(b < r ? b / r : 1);
 }
 
 /** Whether the road is under the wall ride at `u` m along. */
@@ -293,13 +321,21 @@ export function pipeAxes(P: Pipe, _u: number, s: number): number[] {
  * surface (+ on the open side, - behind it)]. Beside the wall, s < 0 and d
  * is the height over the road.
  */
-export function pipeProbe(P: Pipe, x: number, y: number, z: number): [number, number, number] {
+export function pipeProbe(P: Pipe, x: number, y: number, z: number, near = -1): [number, number, number] {
   const dx0 = x - P.x, dz0 = z - P.z;
   const u = dx0 * P.fx + dz0 * P.fz;
   const ox = (dx0 * P.rx + dz0 * P.rz) * P.w - P.hw, oy = y - P.y - P.R;
+  // On a ring, already on it: the turn round it nearest the last (it can pass the bottom).
+  if (near > 0 && P.peak >= RING) {
+    let a = datan2(ox, -oy);
+    const n = near / P.R;
+    while (a < n - TAU2 / 2) a += TAU2;
+    while (a > n + TAU2 / 2) a -= TAU2;
+    return [u, a * P.R, P.R - Math.sqrt(ox * ox + oy * oy)];
+  }
   if (ox <= 0 && oy <= 0) return [u, ox, y - P.y];
   let a = datan2(ox, -oy);
-  if (a < -1.5707963267948966) a += 6.283185307179586;
+  if (a < -1.5707963267948966) a += TAU2;
   return [u, a * P.R, P.R - Math.sqrt(ox * ox + oy * oy)];
 }
 
@@ -402,6 +438,18 @@ export function landAt(L: LandDef, x: number, z: number): { h: number; mat: numb
       if (q < 1) n.h += ph * (1 - q) * (1 - q);
     }
   }
+  if (L.lakes && n.h > NONE) {
+    for (const [lx, lz, r, lv] of L.lakes) {
+      const d = Math.sqrt((x - lx) * (x - lx) + (z - lz) * (z - lz));
+      if (d >= r + SHORE) continue;
+      // A bowl: the shore just under the water at r, deeper toward the middle.
+      const q = d / r, bed = lv - 0.8 - (q < 1 ? 6 * (1 - q * q) : 0);
+      const t = d <= r ? 1 : smooth(1 - (d - r) / SHORE);
+      const hb = n.h + (bed - n.h) * t;
+      if (hb < n.h) n.h = hb;
+      if (n.h < lv) n.mat = MAT.water;
+    }
+  }
   if (!L.sculpt || n.h <= NONE) return n;
   const c = sculptOf(L.sculpt);
   const u = x / SCULPT, v = z / SCULPT, i = Math.floor(u), j = Math.floor(v), fu = u - i, fv = v - j;
@@ -478,6 +526,9 @@ function baseLand(L: LandDef, x: number, z: number): { h: number; mat: number } 
  *   QL160/90  a wall ride 160 m long: a wall curving up beside the road on
  *            the left to straight up (90°), over a gap in the road
  *   QR200/180  the same on the right, curving on over into a roof (180°)
+ *   QL220/360  a ring: over the gap the wall closes into a full circle, and
+ *            you ride all the way round it (up, over the roof, down the far
+ *            side) to come out on the road beyond
  */
 export function buildRoad(def: RoadDef): Road {
   const L = def.land;
@@ -613,7 +664,7 @@ export function buildRoad(def: RoadDef): Road {
     } else if (c === "Q") {
       const side = rest[0];
       const [len, peak] = rest.slice(1).split("/").map(num);
-      if ((side !== "L" && side !== "R") || len < PIPE_LEN[0] || len > PIPE_LEN[1] || !(peak >= 30 && peak <= 180)) throw new Error(`Bad pipe ${tok}`);
+      if ((side !== "L" && side !== "R") || len < PIPE_LEN[0] || len > PIPE_LEN[1] || !((peak >= 30 && peak <= 180) || peak === 360)) throw new Error(`Bad pipe ${tok}`);
       const fx = dsin(yaw), fz = dcos(yaw);
       // The road runs on under the wall's ends; in the middle it's gone.
       const n = Math.floor(len * 0.36 / SEG + 0.5), gap = n * SEG, g0 = (len - gap) / 2;
@@ -1134,9 +1185,10 @@ export function roadTerrain(road: Road, x: number, z: number): RoadGround {
     h += (te - h) * tw;
     if (tw > 0.5) { ravine = false; mat = MAT.dirt; }
   }
-  if (L.sea !== undefined && h < L.sea) {
+  const wl = waterAt(L, x, z);
+  if (wl !== undefined && h < wl) {
     mat = MAT.water;
-    if (h < L.sea - 1.2) ravine = true;
+    if (h < wl - 1.2) ravine = true;
   }
   return { h, ravine, rough: ROUGH[mat], mat };
 }

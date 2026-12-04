@@ -80,7 +80,8 @@ export function buildPipes(group: THREE.Group, road: Road, geos: THREE.BufferGeo
     for (const v of [a, c, b, a, d, c]) { pos.push(...v[0]); nrm.push(...v[1]); col.push(k.r, k.g, k.b); }
   };
   for (const P of road.pipes) {
-    const n = Math.max(24, Math.round(P.len / 2)), m = 12;
+    // A ring (the wall all the way round) needs more bands to stay round.
+    const n = Math.max(24, Math.round(P.len / 2)), m = P.peak > Math.PI ? 40 : 12;
     const v = (u: number, sv: number, up: number): V => {
       // The wall's own normal (off it, or off its back).
       const x = pipeAxes(P, u, sv), k = up < 0 ? -1 : 1;
