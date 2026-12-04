@@ -15,7 +15,7 @@ import { Controls, type Action } from "./input.ts";
 import type { Game } from "./game.ts";
 import { allBests, allTimes, bestNow, bestTimeNow, clearBest, clearLive, offerBest, readLive, saveLive, type Best, type Run } from "./records.ts";
 import { canFullscreen, disableGaming, enableGaming, enterFullscreen, isFullscreen, isGaming, isStandalone, onGaming } from "./gaming.ts";
-import { board, medalLeaders, playerRecords, rankFor, recordRun, syncAccount, worldRecords, type Entry, type Leader, type Submitted } from "./online.ts";
+import { board, medalLeaders, playerRecords, playerRun, rankFor, recordRun, syncAccount, worldRecords, type Entry, type Leader, type Submitted } from "./online.ts";
 import { CHAT_ON, displayName, useChat, type Profile } from "../vortex/chat/store";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { itemOf, MAX_POINTS, medalPoints, readLook, saveLook, SLOTS, type BodyDef, type Item, type Look, type Slot } from "./garage.ts";
@@ -62,6 +62,7 @@ type View =
   | { kind: "map"; map: MapDef }
   | { kind: "play"; map: MapDef }
   | { kind: "records"; map: MapDef }
+  | { kind: "watch"; map: MapDef; who: string }
   | { kind: "player"; id: string }
   | { kind: "garage" }
   | { kind: "mymaps" }
@@ -75,7 +76,8 @@ type View =
 
 /**
  * #/hexdrift (title), #/hexdrift/maps, #/hexdrift/map/<map> (its page),
- * #/hexdrift/<map> (race), #/hexdrift/<map>/records, #/hexdrift/player/<profile id>,
+ * #/hexdrift/<map> (race), #/hexdrift/<map>/records, #/hexdrift/<map>/watch/<profile id> (their record run, played back),
+ * #/hexdrift/player/<profile id>,
  * #/hexdrift/editor (my maps), #/hexdrift/editor/<id> (editing), #/hexdrift/test/<id> (driving one),
  * #/hexdrift/community, #/hexdrift/c/<id> (a community map), #/hexdrift/c/<id>/race, #/hexdrift/c/<id>/records,
  * #/hexdrift/party (make or join a room), #/hexdrift/party/<code> (a room)
@@ -94,6 +96,7 @@ function readView(): View {
   // Maps still being built open by address on the dev server only.
   const map = (import.meta.env.DEV ? ALL_MAPS : MAPS).find((m) => m.id === parts[1]);
   if (!map) return { kind: "menu" };
+  if (parts[2] === "watch" && parts[3]) return { kind: "watch", map, who: parts[3] };
   return parts[2] === "records" ? { kind: "records", map } : { kind: "play", map };
 }
 
@@ -181,6 +184,7 @@ export function Hexdrift() {
         <div className="hx-view" key={viewKey}>
           <Suspense fallback={<div className="hx-menu"><p className="hx-dim hx-center">Loading…</p></div>}>
           {view.kind === "play" ? <Play map={view.map} />
+            : view.kind === "watch" ? <Watch map={view.map} who={view.who} />
             : view.kind === "records" ? <Records map={view.map} />
             : view.kind === "player" ? <Player id={view.id} />
             : view.kind === "garage" ? <Garage />
@@ -747,7 +751,10 @@ function Loading({ map, p }: { map: MapDef; p: number }) {
   );
 }
 
-function Play({ map, custom, home, practice, party }: { map: MapDef; custom?: CustomMap; home?: string; practice?: boolean; party?: PartyRun }) {
+/** Someone's recorded run, to watch: their inputs, car look and name. */
+interface Watched { inputs: Uint8Array; ticks: number; look: Look | null; name: string }
+
+function Play({ map, custom, home, practice, party, watch }: { map: MapDef; custom?: CustomMap; home?: string; practice?: boolean; party?: PartyRun; watch?: Watched }) {
   // A party race: the room decides the start, nothing is saved, no restarts.
   const partyRef = useRef(party);
   partyRef.current = party;
@@ -788,11 +795,12 @@ function Play({ map, custom, home, practice, party }: { map: MapDef; custom?: Cu
     game.current?.setGhost(run ? run.inputs : null, run?.t ?? 0);
   }, []);
 
+  const watchRef = useRef(watch);
   const restart = useCallback(() => {
     if (partyRef.current) return;
     setOver(null);
-    clearLive();
-    bootLive = null;
+    // (Watching someone else's run leaves your own run in progress alone.)
+    if (!watchRef.current) { clearLive(); bootLive = null; }
     game.current?.restart();
   }, []);
   const pause = useCallback((p: boolean) => {
@@ -828,8 +836,8 @@ function Play({ map, custom, home, practice, party }: { map: MapDef; custom?: Cu
           if (partyRef.current) { partyRef.current.finished(ticks); return; }
           clearLive();
           bootLive = null;
-          // A practice run from part way along: nothing is kept.
-          if (practice) { setOver({ ticks, best: null, isBest: false }); return; }
+          // A practice run from part way along, or someone else's run played back: nothing is kept.
+          if (practice || watch) { setOver({ ticks, best: null, isBest: false }); return; }
           if (cmRef.current) {
             const prev = myTime();
             const res = finishOn(cmRef.current, ticks, inputs);
@@ -859,16 +867,17 @@ function Play({ map, custom, home, practice, party }: { map: MapDef; custom?: Cu
         onHidden() { if (!partyRef.current) pause(true); },
         onIntro(s) { setIntro(s); },
         onPicture(jpeg) { if (cmRef.current) savePicture(cmRef.current, jpeg); },
-      }, c, (Number(pref("hexdrift.cam", "0")) || 0) % 3, readLook(), !practice && !party && !(bootLive && bootLive.map === map.id && bootLive.inputs.length > 0));
+      }, c, (Number(pref("hexdrift.cam", "0")) || 0) % 3, watch?.look ?? readLook(), !practice && !party && (!!watch || !(bootLive && bootLive.map === map.id && bootLive.inputs.length > 0)));
     } catch (e) {
       setError(e instanceof Error ? e.message : "This device can't show 3D graphics.");
       return () => c.dispose();
     }
     game.current = g;
     g.setGraphics(gfxPref());
+    if (watch) g.watchInputs = watch.inputs;
     // The loading screen follows the game's progress until everything's in.
-    const watch = window.setInterval(() => { if (!dead) setLoad(g.loadProgress); }, 80);
-    void g.loaded.then(() => { window.clearInterval(watch); if (!dead) requestAnimationFrame(() => requestAnimationFrame(() => { if (!dead) setLoad(1); })); });
+    const loadTick = window.setInterval(() => { if (!dead) setLoad(g.loadProgress); }, 80);
+    void g.loaded.then(() => { window.clearInterval(loadTick); if (!dead) requestAnimationFrame(() => requestAnimationFrame(() => { if (!dead) setLoad(1); })); });
     const p = partyRef.current;
     if (p) {
       g.setGrid(p.slot, p.of, p.laps);
@@ -878,6 +887,14 @@ function Play({ map, custom, home, practice, party }: { map: MapDef; custom?: Cu
       const onTouch = () => setTouch(true);
       window.addEventListener("touchstart", onTouch, { once: true, passive: true });
       return () => { detach(); window.removeEventListener("touchstart", onTouch); g.dispose(); c.dispose(); game.current = null; };
+    }
+    if (watch) {
+      // Only their car: no ghosts, nothing restored or saved.
+      g.start();
+      if (import.meta.env.DEV) Object.assign(window, { __hexdrift: g });
+      const onTouch = () => setTouch(true);
+      window.addEventListener("touchstart", onTouch, { once: true, passive: true });
+      return () => { window.clearInterval(loadTick); window.removeEventListener("touchstart", onTouch); g.dispose(); c.dispose(); game.current = null; };
     }
     if (cmRef.current) {
       g.wantPicture = cmRef.current.id.startsWith("u") && !practice;
@@ -921,7 +938,7 @@ function Play({ map, custom, home, practice, party }: { map: MapDef; custom?: Cu
 
   // The world record's gold ghost (unless it's yours).
   useEffect(() => {
-    if (!sb || custom || party) return;
+    if (!sb || custom || party || watch) return;
     let alive = true;
     void recordRun(sb, map.id).then((r) => {
       const g = game.current;
@@ -960,7 +977,11 @@ function Play({ map, custom, home, practice, party }: { map: MapDef; custom?: Cu
             <button type="button" className="hx-icon" aria-label="Pause (Esc)" title="Pause (Esc)" onClick={() => pause(true)}><IconPause /></button>
           </span>
         </div>
-        {!party && <div className="hx-targets">
+        {watch && <div className="hx-targets">
+          <span className="hx-watch-chip"><IconPlay size={12} />Watching {watch.name}</span>
+          <span><MedalIcon m={medalFor({ ...map, medals }, watch.ticks)} size={12} />{formatTime(watch.ticks)}</span>
+        </div>}
+        {!party && !watch && <div className="hx-targets">
           {best && <span><MedalIcon m={medals.vortex ? medalFor({ ...map, medals }, best.t) : null} size={12} />Best {formatTime(best.t)}</span>}
           {medals.vortex ? <span><MedalIcon m="gold" size={12} />{formatTime(medals.gold)}</span> : <span>Finish to set the author time</span>}
           {wrName && <span className="hx-wr-chip"><IconCrown size={13} />{wrName}</span>}
@@ -997,7 +1018,18 @@ function Play({ map, custom, home, practice, party }: { map: MapDef; custom?: Cu
           {gaming && <p className="hx-dim hx-small">Gaming Mode is on: hold its button for 3 seconds to turn it off.</p>}
         </div></div>
       )}
-      {!party && over && typeof over === "object" && <Finish map={{ ...map, medals }} result={over} next={next} onRestart={restart} signedIn={!!sb} back={back} backLabel={custom ? "Back to editor" : "Map page"} />}
+      {watch && over && typeof over === "object" && (
+        <div className="hx-over"><div className="hx-panel">
+          <h2>{watch.name}</h2>
+          <p className="hx-dim">{map.name} · <MedalIcon m={medalFor({ ...map, medals }, watch.ticks)} size={13} /> {formatTime(watch.ticks)}</p>
+          <div className="hx-row">
+            <button type="button" className="hx-btn" onClick={restart} autoFocus>Watch again</button>
+            <a className="hx-btn hx-btn-main" href={`#/hexdrift/${map.id}`} data-sound="confirm">Race it</a>
+            <a className="hx-btn" href={`#/hexdrift/${map.id}/records`}>Leaderboard</a>
+          </div>
+        </div></div>
+      )}
+      {!party && !watch && over && typeof over === "object" && <Finish map={{ ...map, medals }} result={over} next={next} onRestart={restart} signedIn={!!sb} back={back} backLabel={custom ? "Back to editor" : "Map page"} />}
     </div>
   );
 }
@@ -1157,6 +1189,40 @@ function NeedOnlineText() {
 }
 function NeedOnline() { return <p className="hx-dim"><NeedOnlineText /></p>; }
 
+/**
+ * Watching someone's record run on a map: fetched, then played back in the
+ * race view from their inputs, with their car and the normal chase camera,
+ * as if they were driving it now.
+ */
+function Watch({ map, who }: { map: MapDef; who: string }) {
+  const { sb, profiles } = useOnlineRecords();
+  // The link names the member by profile ID: known once the member list is in.
+  const email = useMemo(() => emailFrom(who), [who, profiles]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [run, setRun] = useState<Watched | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!sb || !email) return;
+    let alive = true;
+    void playerRun(sb, map.id, email).then((r) => {
+      if (!alive) return;
+      if (!r) { setError("No recorded run for this player on this map."); return; }
+      setRun({ inputs: r.inputs, ticks: r.ticks, look: r.look, name: nameOf(profiles, r.email) });
+    }).catch((e: unknown) => { if (alive) setError(e instanceof Error ? e.message : "Couldn't load the run"); });
+    return () => { alive = false; };
+    // The name is read once the run arrives; the member list arriving later doesn't refetch.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sb, map.id, email]);
+  if (run) return <Play map={map} watch={run} home={`#/hexdrift/${map.id}/records`} />;
+  return (
+    <div className="hx-menu hx-page">
+      <header className="hx-menu-bar">
+        <a className="hx-back" href={`#/hexdrift/${map.id}/records`}><IconBack size={18} />Leaderboard</a>
+      </header>
+      {!sb ? <NeedOnline /> : <p className="hx-dim hx-center">{error || "Loading their run…"}</p>}
+    </div>
+  );
+}
+
 /** A map's leaderboard: the world record, your rank, and the top 50. */
 function Records({ map, home, race }: { map: MapDef; home?: string; race?: string }) {
   const { sb, me, profiles } = useOnlineRecords();
@@ -1176,6 +1242,7 @@ function Records({ map, home, race }: { map: MapDef; home?: string; race?: strin
     return () => { alive = false; };
   }, [sb, map.id, me]);
   const wr = data?.top[0];
+  const watchable = MAPS.some((m) => m.id === map.id);
   return (
     <div className="hx-menu hx-page">
       <header className="hx-menu-bar">
@@ -1207,9 +1274,17 @@ function Records({ map, home, race }: { map: MapDef; home?: string; race?: strin
               {data.top.map((e, i) => (
                 <li key={e.email} className={e.email === me ? "me" : ""}>
                   <span className="hx-board-rank">{i === 0 ? <IconCrown size={18} /> : i + 1}</span>
-                  <a className="hx-board-who" href={playerHref(e.email)}>
-                    <Avatar p={profiles.get(e.email)} email={e.email} size={28} />{nameOf(profiles, e.email)}{e.email === me && <em> (you)</em>}
-                  </a>
+                  {/* Built-in maps: tap someone to watch their run; their name still opens their page. */}
+                  {watchable ? (
+                    <a className="hx-board-who" href={`#/hexdrift/${map.id}/watch/${pidOf(e.email) ?? encodeURIComponent(e.email)}`} title={`Watch ${nameOf(profiles, e.email)}'s run`}>
+                      <Avatar p={profiles.get(e.email)} email={e.email} size={28} />{nameOf(profiles, e.email)}{e.email === me && <em> (you)</em>}
+                      <span className="hx-board-watch" aria-hidden="true"><IconPlay size={12} /></span>
+                    </a>
+                  ) : (
+                    <a className="hx-board-who" href={playerHref(e.email)}>
+                      <Avatar p={profiles.get(e.email)} email={e.email} size={28} />{nameOf(profiles, e.email)}{e.email === me && <em> (you)</em>}
+                    </a>
+                  )}
                   <MedalIcon m={medalFor(map, e.ticks)} size={14} />
                   <span className="hx-board-time">{formatTime(e.ticks)}</span>
                   <span className="hx-board-gap hx-dim">{i > 0 ? `+${formatTime(e.ticks - data.top[0].ticks)}` : ""}</span>

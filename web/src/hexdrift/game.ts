@@ -110,6 +110,8 @@ function leapRate(t: number) {
 export class Game {
   race: Race;
   autopilot = false;
+  /** Watching someone's recorded run: their inputs drive the car (yours are ignored). */
+  watchInputs: Uint8Array | null = null;
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private camera: THREE.PerspectiveCamera;
@@ -876,6 +878,7 @@ export class Game {
 
   private input(): number {
     if (this.race.phase !== "running") return 0;
+    if (this.watchInputs) return this.watchInputs[this.race.inputs.length] ?? 0;
     if (this.autopilot) return botInput(this.race, this.botAt);
     // Through the leap cinematic the autopilot drives on into the cave (what it does is recorded like any input).
     if (this.fallsT >= 0) return botInput(this.race, this.leapBot);
