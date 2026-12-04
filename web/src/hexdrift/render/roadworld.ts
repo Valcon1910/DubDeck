@@ -7,7 +7,7 @@ import * as THREE from "three";
 import { groundAt, type Track } from "../sim/track.ts";
 import { terrainAt } from "../sim/terrain.ts";
 import { buildLoops, buildParts, buildPipes } from "./parts.ts";
-import { BOOST, BRIDGE, FLUSH, GAP, LOOPJ, landAt, MAT, roadDist, STILT, TUN, WALL_H, WALL_T, WL, WR, THICK, type Road, type Sample } from "../sim/road.ts";
+import { BOOST, BRIDGE, FLUSH, GAP, hallRise, LOOPJ, landAt, tunnelInto, MAT, roadDist, STILT, TUN, WALL_H, WALL_T, WL, WR, THICK, type Road, type Sample } from "../sim/road.ts";
 import { canopyFx } from "./jungle.ts";
 import { ROAD_LAMP_GLSL, roadLamps } from "./headlights.ts";
 import type { Biome, BiomeId } from "../maps.ts";
@@ -946,17 +946,19 @@ function cave(b: Builder, glow: Builder, road: Road, L: Look) {
     return h * 0.45;
   };
   const N = 12;
-  for (const st of road.strands) {
+  for (const [si, st] of road.strands.entries()) {
     const pts = st.pts;
     for (let i = 0; i < pts.length - 1; i++) {
       const a = pts[i], c = pts[i + 1];
       if (!(a.flags & TUN)) continue;
-      // An oval from floor edge to floor edge: wider than the road, a high roof.
-      const ring = (p: Sample) => {
+      // An oval from floor edge to floor edge: wider than the road, a high roof
+      // (and higher still in the hall just inside the way in, behind the falls).
+      const ring = (p: Sample, k0: number) => {
         const out: number[][] = [];
+        const rise = hallRise(tunnelInto(road, si, k0));
         for (let k = 0; k <= N; k++) {
           const ang = Math.PI * (1 - k / N);
-          const w = p.hw + 1.4, h = 8.5;
+          const w = p.hw + 1.4 + rise * 0.1, h = 8.5 + rise;
           const lat = Math.cos(ang) * w * (1 + 0.15 * Math.sin(ang)), up = Math.sin(ang) * h - 0.3;
           const q = side(p, lat, up);
           const e = k === 0 || k === N ? 0 : bump(q[0], q[2], k);
@@ -966,7 +968,7 @@ function cave(b: Builder, glow: Builder, road: Road, L: Look) {
         }
         return out;
       };
-      const ra = ring(a), rc = ring(c);
+      const ra = ring(a, i), rc = ring(c, i + 1);
       for (let k = 0; k < N; k++) {
         const up = Math.sin(Math.PI * (1 - (k + 0.5) / N));
         const col = up > 0.85 ? rockB : (k + i) % 3 === 0 ? wet : rockA;
@@ -982,7 +984,7 @@ function cave(b: Builder, glow: Builder, road: Road, L: Look) {
       const top = (p: Sample, lat: number) => {
         const q = side(p, lat);
         const h = landAt(road.land, q[0], q[2]).h;
-        return [q[0], Math.max(h, p.y + 12), q[2]];
+        return [q[0], Math.max(h, p.y + 12 + hallRise(tunnelInto(road, si, p === a ? i : i + 1))), q[2]];
       };
       const span = [-1.9, -1.3, -0.6, 0, 0.6, 1.3, 1.9];
       for (let k = 0; k < span.length - 1; k++) {

@@ -155,7 +155,7 @@ export const KITS: Record<string, Record<string, KitDef>> = {
     // The boulder chase: the stone itself (drawn by the game, never placed), things on the road, the waterfall and the cave.
     rolling_stone: { a: 6, b: 6, h: 12, solid: false },
     smash_hut: { a: 2.2, b: 1.8, h: 4.2 }, smash_crates: { a: 1.8, b: 0.8, h: 2 }, smash_fence: { a: 2.5, b: 0.4, h: 2.4 },
-    falls_cliff: { a: 36, b: 12, cz: -10, h: 42, solid: false, vista: true }, cave_exit: { a: 12, b: 4, h: 16, solid: false, vista: true },
+    falls_cliff: { a: 36, b: 12, cz: -10, h: 52, solid: false, vista: true }, cave_exit: { a: 12, b: 4, h: 16, solid: false, vista: true },
     crystals: { a: 1, b: 1, h: 2, solid: false }, stalag: { a: 1, b: 1, h: 3, solid: false },
     giant_a: { a: 2.1, b: 2.1, h: 30, round: true, vista: true }, giant_b: { a: 2.1, b: 2.1, h: 27, round: true, vista: true },
     canopy_a: { a: 0.6, b: 0.6, h: 18, round: true }, canopy_b: { a: 0.5, b: 0.5, h: 14, round: true }, canopy_c: { a: 0.55, b: 0.55, h: 16, round: true },
@@ -471,11 +471,11 @@ export function compose(road: Road): Composed | null {
           occ.box(p.x, p.z, p.dx, p.dz, 13, 5, 0, true, true);
         } else if (inT && i % 6 === 0) {
           const side = (n++ % 2) ? 1 : -1;
-          const [x, z] = at(p, side * (p.hw + 0.7), 0);
+          const [x, z] = at(p, side * (p.hw + 1.2), 0);
           // crystals point toward -x: on the right wall face left (fx = d), on the left wall turned round.
           placed.push({ o: "crystals", x, y: p.y + 2.2 + (n % 3) * 0.8, z, fx: side * p.dx, fz: side * p.dz, v: hash(si, i, 309) });
           if (n % 2 === 0) {
-            const [sx, sz] = at(p, -side * (p.hw + 0.2), 1.5);
+            const [sx, sz] = at(p, -side * (p.hw + 1.1), 1.5);
             placed.push({ o: "stalag", x: sx, y: p.y - 0.2, z: sz, fx: p.dx, fz: p.dz, v: hash(si, i, 310) });
           }
         }

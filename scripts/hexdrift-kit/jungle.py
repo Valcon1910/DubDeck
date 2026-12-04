@@ -924,11 +924,12 @@ def smash_fence(name):
 
 def falls_cliff(name):
     """The cliff the river pours over, with the mouth of the cave at its foot:
-    jagged rock 70 m wide and 40 m high (its face at z = 0, toward +z), the
-    road's way into the cave (18 m wide, 11 high) in the middle. Vines and moss
-    hang down; the lip the water spills from is dark and wet."""
+    jagged rock 70 m wide and 50 m high (its face at z = 0, toward +z), the
+    road's way into the cave in the middle: a tall cleft (17 m wide, 21 high),
+    room for a car still flying from the jump. Vines and moss hang down; the
+    lip the water spills from is dark and wet."""
     rnd = random.Random(74)
-    W, H, HW, HH = 35.0, 40.0, 9.0, 11.0
+    W, H, HW, HH = 35.0, 50.0, 8.5, 21.0
     cols = 8 if far() else 18
     for i in range(cols):
         x0 = -W + 2 * W * i / cols
@@ -950,10 +951,12 @@ def falls_cliff(name):
             y = rnd.uniform(0, H - 4)
         rock_ball("stone2" if k % 3 else "stone3", (x, y, rnd.uniform(-1.5, 0.8)), rnd.uniform(2.0, 4.5), rnd, 1 if far() else 2, 0.15, 0.8)
     # The mouth: rocks framing it.
-    for k in range(10 if not far() else 5):
-        t = k / 9
+    n = 16 if not far() else 7
+    for k in range(n):
+        t = k / (n - 1)
         a = math.pi * t
-        rock_ball("stone3", (math.cos(a) * (HW + 1.5), HH * math.sin(a) * 0.95 + 0.5, 0.6), 2.2, rnd, 1 if far() else 2, 0.2)
+        # A pointed arch: straight sides most of the way up, closing at the top.
+        rock_ball("stone3", (math.cos(a) * (HW + 1.6) * (1 - 0.25 * math.sin(a) ** 6), HH * math.sin(a) ** 0.6 * 0.97 + 0.5, 0.6), 2.4, rnd, 1 if far() else 2, 0.2)
     # The wet lip where the river goes over.
     box("dark", (0, H + 0.6, 0.2), (16, 1.6, 3), 0)
     if not far():

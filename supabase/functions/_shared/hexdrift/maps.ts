@@ -171,9 +171,9 @@ export const ALL_MAPS: MapDef[] = [
       dress: { kit: "jungle", zones: [[0, 1709, "cliff", "cliff"], [2219, 2600, "forest", "forest"], [2600, 3200, "forest", "camp"], [3200, 3971, "forest", "forest"]],
         set: [["temple", 3300, 1, 22]],
         // The temple the stone sits on, right behind the start.
-        objs: [["temple", 0, -64, 0, 0]],
+        objs: [["temple", 0, -100, 0, 0]],
         // The stone's way down to the road: nothing standing in it.
-        keep: [[0, -12, 12], [0, -30, 13], [0, -48, 12]],
+        keep: [[0, -12, 12], [0, -30, 13], [0, -48, 13], [0, -66, 13], [0, -84, 13]],
         // Through the camps the stone flattens anything you leave standing; rocks to dodge.
         onRoad: [["smash_crates", 130, -3.5, true], ["smash_hut", 285, 3, true], ["smash_hut", 300, -3.5, true], ["boulder_a", 610, 4, false], ["boulder_a", 640, -4, false],
           ["smash_fence", 805, 0, true], ["boulder_a", 950, -4, false], ["smash_hut", 1010, 3.5, true], ["smash_crates", 1015, -3, true], ["smash_crates", 1260, 2.5, true],
@@ -200,7 +200,7 @@ export const ALL_MAPS: MapDef[] = [
   {
     id: "neon-downtown", legacy: true, blurb: "Midnight in the glass canyons. Long neon straights, a boost through the plaza and three tight turns that reward a clean line.", name: "Neon Downtown", biome: "city", difficulty: "Beginner",
     recipe: "W+ S3 C R S2 B S2 R S C S3 L S2 R S2 C S2 R S4 B F",
-    medals: { vortex: 1211, gold: 1323, silver: 1523, bronze: 1872 }, since: 9,
+    medals: { vortex: 1287, gold: 1407, silver: 1619, bronze: 1991 }, since: 9,
   },
   {
     id: "canyon-rush", legacy: true, blurb: "Red rock, hot wind and a gap you have to jump. Climb out of the gorge, fly the ravine and keep your speed through the switchbacks.", name: "Canyon Rush", biome: "canyon", difficulty: "Medium",
@@ -210,7 +210,7 @@ export const ALL_MAPS: MapDef[] = [
   {
     id: "glacier-run", legacy: true, blurb: "Sheet ice between blue walls. Grip comes and goes: brake before the frozen corners, not on them.", name: "Glacier Run", biome: "glacier", difficulty: "Medium",
     recipe: "W+ S2 I+ S2 I- C R S2 I+ L S L I- S2 C R S3 I+ S2 I- B S F",
-    medals: { vortex: 926, gold: 1012, silver: 1165, bronze: 1433 }, since: 9,
+    medals: { vortex: 954, gold: 1042, silver: 1199, bronze: 1475 }, since: 9,
   },
   {
     id: "cloud-kingdom", legacy: true, blurb: "Roads hung between sky islands. Three jumps over open air, and nothing below to catch you if you miss.", name: "Cloud Kingdom", biome: "sky", difficulty: "Hard",
