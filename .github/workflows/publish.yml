@@ -31,6 +31,7 @@ jobs:
       HERENOW_ACCESS_FILE: ${{ inputs.site == 'test' && 'config/allowed-emails-test.json' || 'config/allowed-emails.json' }}
       RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
       GH_EDIT_TOKEN: ${{ secrets.GH_EDIT_TOKEN }}
+      DUBDECK_BACKEND_KEY: ${{ secrets.DUBDECK_BACKEND_KEY }}
       # Chat (Supabase). Without these, Chat shows "Coming soon".
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
@@ -93,6 +94,14 @@ jobs:
         env:
           VALUE: ${{ secrets.GH_EDIT_TOKEN }}
         run: node scripts/herenow-variable.mjs GITHUB_EDIT_TOKEN api.github.com
+
+      # Stores the downloader backend key in here.now, pinned to the backend host
+      # (the GitHub variable DUBDECK_API_HOST, e.g. dubdeck-api.onrender.com).
+      - name: Save downloader backend key in here.now
+        if: env.DUBDECK_BACKEND_KEY != '' && vars.DUBDECK_API_HOST != ''
+        env:
+          VALUE: ${{ secrets.DUBDECK_BACKEND_KEY }}
+        run: node scripts/herenow-variable.mjs DUBDECK_BACKEND_KEY "${{ vars.DUBDECK_API_HOST }}"
 
       # Applies database changes and lets in anyone newly added to the access lists.
       - name: Update Chat
