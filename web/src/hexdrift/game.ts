@@ -28,7 +28,7 @@ import { DEFAULT_LOOK, itemOf, type Item, type Look } from "./garage.ts";
 import { FinishFx, Trail, trailDef, type FinishKind } from "./render/fx.ts";
 import { play, preloadSounds } from "./ui/sound.ts";
 import { RaceAudio, type Surface } from "./ui/raceaudio.ts";
-import { Chase, FALLS_CUT, START_CUT } from "./render/chase.ts";
+import { Chase, START_CUT } from "./render/chase.ts";
 import { setMusic } from "./ui/music.ts";
 
 export interface HudRefs {
@@ -97,6 +97,15 @@ const CAR_LOD: Record<Gfx, [number, number, number]> = { high: [45, 160, 700], m
 
 /** Ticks at each end of a ghost's run when its name shows. */
 const TAG_SHOW = 210;
+
+/** The leap cinematic (s): alongside, round to the front, then behind the stone. */
+const LEAP_SHOT2 = 2.4, LEAP_SHOT3 = 4.6, LEAP_CUT = 8.2;
+/** How fast the leap plays (race seconds a second): slowing hard off the lip, picking up again as the stone goes into the water. */
+function leapRate(t: number) {
+  if (t < 0.3) return 1 - 0.84 * ease3(t / 0.3);
+  if (t < LEAP_SHOT3) return 0.16;
+  return 0.16 + 0.29 * ease3((t - LEAP_SHOT3) / 2.4);
+}
 
 export class Game {
   race: Race;
@@ -205,8 +214,19 @@ export class Game {
   private chase: Chase | null = null;
   private cutT = -1;
   private cutDone = false;
+  /** The leap at the falls (s into the cinematic; -1: not playing). */
   private fallsT = -1;
   private fallsDone = false;
+  /** The cinematic shows the car from these (one per step from the lip), slowed down, while the race runs on under the autopilot. */
+  private leapRec: Snap[] = [];
+  /** How far into the recording it has played (race seconds). */
+  private leapP = 0;
+  private leapBot = { i: 0 };
+  private leapCam = new THREE.Vector3();
+  private leapLook = new THREE.Vector3();
+  private leapShot = -1;
+  private leapPosS = new THREE.Vector3();
+  private leapLookS = new THREE.Vector3();
   private crushT = -1;
   /** The stone's clock in steps after the go (keeps rolling after a crush). */
   private chaseK = -1;
@@ -230,6 +250,7 @@ export class Game {
   };
   private mood = "";
   private cutLook = new THREE.Vector3();
+  private tmpV4 = new THREE.Vector3();
   /** Take the card picture on a good frame (part way through the flyover). */
   wantPicture = false;
   private born = performance.now();
@@ -239,6 +260,7 @@ export class Game {
   private skip = (e: Event) => {
     // The boulder's cutscene can be skipped too (not in a party: everyone waits the same time).
     if (this.cutT >= 0 && this.cutT < START_CUT - 1 && !this.onNet && !this.paused && !(e instanceof KeyboardEvent && (e.repeat || e.key === "Escape"))) { this.cutT = START_CUT - 1; return; }
+    if (this.fallsT > 0.6 && this.fallsT < LEAP_CUT && !this.paused && !(e instanceof KeyboardEvent && (e.repeat || e.key === "Escape"))) { this.fallsT = LEAP_CUT; return; }
     if (this.introT < 0 || this.paused) return;
     if (e instanceof KeyboardEvent && (e.repeat || e.key === "Escape")) return;
     if (this.introT < FLY + REVEAL) this.introT = FLY + REVEAL;
@@ -726,6 +748,11 @@ export class Game {
     step(this.race, byte);
     if (this.remotes.size) this.stepRemotes();
     this.cur = snap(this.race);
+    // Off the lip at the falls (the chase is over): the leap cinematic, from what the car does now.
+    if (!this.fallsDone && this.race.phase === "running" && !this.race.chase && this.chase) {
+      this.fallsDone = true; this.fallsT = 0; this.leapP = 0; this.leapRec = []; this.leapBot = { i: 0 };
+    }
+    if (this.fallsT >= 0 && this.leapRec.length < HZ * 4) this.leapRec.push(this.cur);
     const car = this.race.car;
     if (car.hit > this.ev.hit) this.ev.hit = car.hit;
     if (car.land > this.ev.land) this.ev.land = car.land;
@@ -850,6 +877,8 @@ export class Game {
   private input(): number {
     if (this.race.phase !== "running") return 0;
     if (this.autopilot) return botInput(this.race, this.botAt);
+    // Through the leap cinematic the autopilot drives on into the cave (what it does is recorded like any input).
+    if (this.fallsT >= 0) return botInput(this.race, this.leapBot);
     const i = this.controls.read();
     // Respawn only on the press, not every step it's held.
     const r = i.respawn && !this.respawnHeld;
@@ -865,9 +894,17 @@ export class Game {
   private tmpV = new THREE.Vector3();
 
   private draw(alpha: number, dt: number) {
-    const a = this.prev, b = this.cur;
-    const jump = (a.x - b.x) ** 2 + (a.z - b.z) ** 2 > 400; // respawned
-    const t = jump ? 1 : alpha;
+    let a = this.prev, b = this.cur;
+    let jump = (a.x - b.x) ** 2 + (a.z - b.z) ** 2 > 400; // respawned
+    let t = jump ? 1 : alpha;
+    // The leap cinematic: the car as it was off the lip, in slow motion.
+    if (this.fallsT >= 0 && !this.paused) {
+      this.fallsT += dt;
+      this.leapP += dt * leapRate(this.fallsT);
+      const rec = this.leapRec, q = Math.min(rec.length - 1.001, this.leapP * HZ), i = Math.max(0, Math.floor(q));
+      if (rec.length > 1) { a = rec[i]; b = rec[i + 1]; t = q - i; jump = false; }
+      if (this.fallsT >= LEAP_CUT) this.endLeap();
+    }
     let x = a.x + (b.x - a.x) * t, y = a.y + (b.y - a.y) * t, z = a.z + (b.z - a.z) * t;
     let dyaw = b.yaw - a.yaw;
     if (dyaw > Math.PI) dyaw -= Math.PI * 2;
@@ -1050,7 +1087,7 @@ export class Game {
     const cut = this.cutT >= 0 || this.fallsT >= 0;
     if (cut) { this.keepPos.copy(this.camPos); this.keepLook.copy(this.camLook); }
     if (this.cutT >= 0) this.startCamera();
-    else if (this.fallsT >= 0) this.fallsCamera(x, y, z, dt);
+    else if (this.fallsT >= 0) this.leapCamera(x, y, z, dt);
     if (this.introT >= 0) this.introCamera(x, y, z, yaw);
     this.camera.position.copy(this.camPos);
     this.tmpV.copy(this.camLook);
@@ -1358,7 +1395,8 @@ export class Game {
     const ch = this.chase!, r = this.race;
     if (r.phase === "running") this.chaseK = r.tick - COUNTDOWN + this.acc * HZ;
     else if (r.phase === "crushed" || this.chaseK >= 0) this.chaseK += dt * HZ;
-    if (this.cutT < 0) ch.update(r.phase === "countdown" ? -1 : this.chaseK, dt, this.world.breakables);
+    if (this.fallsT >= 0) ch.leap(this.leapP, dt * leapRate(this.fallsT));
+    else if (this.cutT < 0) ch.update(r.phase === "countdown" ? r.tick - COUNTDOWN + this.acc * HZ : this.chaseK, dt, this.world.breakables, this.cutDone);
     const ev = ch.ev, P = ch.pos;
     const far = Math.hypot(P.x - x, P.y - y, P.z - z);
     for (const s of ev.smashes) {
@@ -1383,11 +1421,29 @@ export class Game {
       this.smoke.burst(30, { x: P.x, y: P.y - 4, z: P.z, vy: 2.5, spread: 16, color: "#a8987a", size: 2.6, grow: 3, life: 1.8, alpha: 0.7, drag: 1.2 });
       for (let i = 0; i < 20; i++) this.smoke.emit({ x: P.x, y: P.y - 3, z: P.z, vx: (Math.random() - 0.5) * 18, vy: 5 + Math.random() * 9, vz: (Math.random() - 0.5) * 18, spread: 4, color: "#6e6458", size: 0.6, life: 1.6, alpha: 1, gravity: 20, drag: 0.2 });
     }
-    if (ev.splash) {
-      // It bursts against the cliff: rock flying and a wall of spray.
+    // Dust thrown up behind it as it rolls (thinned out far away, and on slower phones).
+    if (ev.dust > 0 && far < 240) {
+      const rate = ev.dust * dt * (this.post.gfx === "low" ? 14 : 34), n = Math.floor(rate) + (Math.random() < rate % 1 ? 1 : 0);
+      for (let i = 0; i < n; i++) {
+        const ang = Math.random() * Math.PI * 2, rr = ch.ch_r * (0.4 + Math.random() * 0.5);
+        this.smoke.emit({ x: P.x + Math.cos(ang) * rr, y: P.y - ch.ch_r * 0.85 + Math.random(), z: P.z + Math.sin(ang) * rr, vy: 1.2 + Math.random() * 1.5, spread: 3.5, color: Math.random() < 0.5 ? "#b6a37f" : "#9d8b6b", size: 2 + Math.random() * 1.6, grow: 3.5, life: 1.6 + Math.random(), alpha: 0.4, drag: 1.4 });
+      }
+    }
+    if (ev.curtain) {
+      // Into the falling water: spray thrown back off it.
       const F = ch.falls;
-      for (let i = 0; i < 40; i++) this.smoke.emit({ x: P.x, y: P.y, z: P.z, vx: (Math.random() - 0.5) * 30 - F.dx * 8, vy: 4 + Math.random() * 14, vz: (Math.random() - 0.5) * 30 - F.dz * 8, spread: 6, color: i % 2 ? "#7a6f60" : "#5b5247", size: 0.9, life: 2.2, alpha: 1, gravity: 18, drag: 0.2 });
-      this.smoke.burst(40, { x: P.x, y: Math.max(F.floor + 2, P.y - 4), z: P.z, vy: 6, spread: 26, color: "#eaf6f6", size: 4, grow: 3, life: 2.6, alpha: 0.55, drag: 1 });
+      for (let i = 0; i < 46; i++) this.smoke.emit({ x: P.x + F.dx * ch.ch_r * 0.8 + (Math.random() - 0.5) * 8, y: P.y + (Math.random() - 0.2) * 8, z: P.z + F.dz * ch.ch_r * 0.8 + (Math.random() - 0.5) * 8, vx: -F.dx * (6 + Math.random() * 10), vy: 2 + Math.random() * 9, vz: -F.dz * (6 + Math.random() * 10), spread: 5, color: i % 3 ? "#f2fbfc" : "#bfe1e2", size: 0.8 + Math.random(), grow: 1.5, life: 1.4, alpha: 0.85, gravity: 12, drag: 0.5 });
+      this.smoke.burst(14, { x: P.x + F.dx * ch.ch_r, y: P.y, z: P.z + F.dz * ch.ch_r, vy: 1, spread: 8, color: "#eef8f8", size: 4, grow: 3, life: 2, alpha: 0.4, drag: 1 });
+      play("smash-snow", 0.8);
+    }
+    if (ev.splash) {
+      // Into the lake: a column of water, the drops falling back, and a cloud of spray.
+      const F = ch.falls;
+      for (let i = 0; i < 90; i++) {
+        const ang = Math.random() * Math.PI * 2, out = 3 + Math.random() * 9;
+        this.smoke.emit({ x: P.x + Math.cos(ang) * ch.ch_r * 0.7, y: F.floor + 0.5, z: P.z + Math.sin(ang) * ch.ch_r * 0.7, vx: Math.cos(ang) * out, vy: 9 + Math.random() * 20, vz: Math.sin(ang) * out, spread: 3, color: i % 4 ? "#f4fbfc" : "#9fcfcf", size: 0.7 + Math.random() * 1.1, grow: 0.8, life: 1.6 + Math.random() * 0.8, alpha: 0.95, gravity: 22, drag: 0.15 });
+      }
+      this.smoke.burst(36, { x: P.x, y: F.floor + 3, z: P.z, vy: 5, spread: 18, color: "#eaf6f6", size: 4.5, grow: 4, life: 2.8, alpha: 0.5, drag: 1 });
       play("smash-snow", 1);
       this.audio.thunder(1);
     }
@@ -1440,7 +1496,6 @@ export class Game {
     const mood = r.chase || r.phase === "crushed" || r.phase === "countdown" ? "chase" : "calm";
     if (mood !== this.mood) { this.mood = mood; setMusic(mood); }
     // Through the falls: the leap cutscene, once the chase is over.
-    if (!this.fallsDone && r.phase === "running" && !r.chase && this.race.track.road?.chase) { this.fallsDone = true; this.fallsT = 0; }
   }
 
   /** The players you can watch: still racing (or, when none are, anyone you can see). */
@@ -1482,25 +1537,36 @@ export class Game {
   }
 
   /**
-   * The countdown cutscene: from beside the car, round to look back up at the
-   * temple as the stone cracks loose, follow it down onto the road, then glide
-   * back to the chase camera.
+   * The countdown cutscene: low beside the road under the temple, looking up
+   * as the stone cracks loose; with it as it tips and falls; running ahead of
+   * it as it bounces and rolls down at you; then past the car, the stone
+   * coming down the road behind it, and back to the chase camera.
    */
   private startCamera() {
     const t = this.cutT, ch = this.chase!, P = ch.pos;
-    const sp = this.race.track.spawn, car = this.race.car;
-    const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
-    // Two places on the road, moved between smoothly: close under the temple
-    // looking up at the stone, then back down the hill just past the car as it
-    // lands and faces you.
-    const at = (along: number, right: number, up: number, out: THREE.Vector3) => out.set(sp.x + fx * along + fz * right, car.y + up, sp.z + fz * along - fx * right);
-    const near = at(-24, 6, 3, this.tmpV2), far = at(12, -3, 3.2, this.cutPos);
-    const m = ease3((t - 1.25) / 1.9);
-    const cam = far.lerp(near, 1 - m);
-    // Slow push in while it shudders.
-    cam.addScaledVector(this.tmpV3.set(-fx, 0.25, -fz), 2.5 * ease3(t / 1.25) * (1 - m));
+    // A spot by the road (m along it, m to the right, m over the ground).
+    const at = (along: number, right: number, up: number, out: THREE.Vector3) => {
+      ch.at(along, out);
+      const p0 = this.race.track.road!.strands[0].pts[0];
+      out.x += p0.dz * right; out.z -= p0.dx * right;
+      out.y = Math.max(out.y, terrainAt(this.race.track, out.x, out.z).h) + up;
+      return out;
+    };
+    // The stone's distance along the road (it rolls straight down it).
+    const sp = this.race.track.road!.strands[0].pts[0];
+    const ss = (P.x - sp.x) * sp.dx + (P.z - sp.z) * sp.dz;
+    const A = at(-70, 9, 2.2, this.tmpV2).addScaledVector(this.tmpV3.set(sp.dx, 0, sp.dz), -3 * ease3(t / 1.2));
+    const B = at(-62, 12, 3.5, this.tmpV3);
+    const mAB = ease3((t - 1.1) / 0.9);
+    const cam = this.cutPos.copy(A).lerp(B, mAB);
+    // Running backwards down the road ahead of it, low.
+    const C = at(Math.min(ss + 19, -30), 7, 1.6, this.tmpV4);
+    cam.lerp(C, ease3((t - 2.3) / 0.7));
+    // Past the car: the stone coming down behind it.
+    const D = at(12, -3, 5, this.tmpV4);
+    cam.lerp(D, ease3((t - 3.2) / 0.6));
     const look = this.cutLook.copy(P);
-    look.y -= 1.5 * m;
+    look.y += 1 - 2.5 * ease3((t - 2.3) / 0.7);
     // At the start: slide from the chase camera into the shot; at the end back out.
     const into = ease3(t / 0.6);
     const out = ease3((t - (START_CUT - 1)) / 1);
@@ -1510,27 +1576,67 @@ export class Game {
   }
 
   /**
-   * The leap through the waterfall: a fixed camera high over the ramp watches
-   * you fly into the falls, the stone rolls in under it and goes over after
-   * you, into the cliff. Then a splash and straight back behind the car, in the cave.
+   * The leap at the falls, in slow motion: alongside the car as it flies off
+   * the lip with the stone coming off right behind it; round to the front,
+   * the car coming at you with the stone behind; then a cut to behind the
+   * stone, the car vanishing through the water into the cave and the stone
+   * crashing into the falls and down into the lake.
    */
-  private fallsCamera(x: number, y: number, z: number, dt: number) {
-    this.fallsT += dt;
-    const t = this.fallsT, ch = this.chase!, F = ch.falls;
-    if (t >= FALLS_CUT) {
-      this.fallsT = -1;
-      this.camInit = false;
-      this.flash.classList.remove("on"); void this.flash.offsetWidth; this.flash.classList.add("on");
-      return;
+  private leapCamera(x: number, y: number, z: number, dt: number) {
+    const t = this.fallsT, ch = this.chase!, F = ch.falls, S = ch.pos;
+    const fx = F.dx, fz = F.dz, rx = fz, rz = -fx;
+    // Never past the falling water, never into the lake or the gorge's sides.
+    const curtain = (F.x - fx * 1.2) * fx + (F.z - fz * 1.2) * fz;
+    const keep = (v: THREE.Vector3, gap: number) => {
+      const ahead = v.x * fx + v.z * fz - (curtain - gap);
+      if (ahead > 0) v.x -= fx * ahead, v.z -= fz * ahead;
+      const g = terrainAt(this.race.track, v.x, v.z).h;
+      v.y = Math.max(v.y, g + 2, F.floor + 3);
+      return v;
+    };
+    const cam = this.leapCam, look = this.leapLook;
+    if (t < LEAP_SHOT2) {
+      // Alongside, drifting back a little: the car and the stone behind it.
+      // (A little ahead of the car and well out to the side, so the stone behind it never comes between.)
+      const k = t / LEAP_SHOT2;
+      cam.set(x + rx * 10 + fx * (4 - 3 * k), y + 1.4, z + rz * 10 + fz * (4 - 3 * k));
+      look.set(x - fx * 6, y, z - fz * 6);
+    } else if (t < LEAP_SHOT3) {
+      // Round to the front: the car coming at you, the stone behind it.
+      const k = ease3((t - LEAP_SHOT2) / (LEAP_SHOT3 - LEAP_SHOT2));
+      const th = Math.PI * (0.5 - 0.36 * k), R = 14 - 2 * k;
+      cam.set(x + (fx * Math.cos(th) + rx * Math.sin(th)) * R, y + 0.6 + 1.2 * k, z + (fz * Math.cos(th) + rz * Math.sin(th)) * R);
+      look.set(x - fx * (4 + 4 * k), y + 0.2, z - fz * (4 + 4 * k));
+    } else {
+      // Behind the stone: the car into the falls ahead of it, then the stone after it.
+      // High enough to see the car over the stone; once the stone's in the water, down onto the lake.
+      const k = ease3((this.leapP - ch.leapHit + 0.3) / 0.4);
+      // (Off to one side: straight behind, the stone hides the car.)
+      cam.set(S.x - fx * 12 + rx * 12, Math.max(S.y + 6 - 1 * k, F.floor + 8), S.z - fz * 12 + rz * 12);
+      look.set(x, y, z).lerp(S, 0.35).lerp(this.tmpV3.set(S.x + fx * 2, Math.max(S.y, F.floor + 1), S.z + fz * 2), k);
     }
-    const lip = ch.at(ch.end - 14, this.cutPos);
-    const cam = lip.addScaledVector(this.tmpV3.set(-F.dx, 0, -F.dz), 4).setY(lip.y + 12);
-    // Follows the car into the curtain, then turns to the stone coming over the lip and into the rock.
-    const toStone = ease3((t - 1.2) / 0.8);
-    const look = this.cutLook.set(x, y + 1, z).lerp(ch.pos, toStone);
-    const k = ease3(t / 0.4);
-    this.camPos.lerp(cam, k);
-    this.camLook.lerp(look, k);
+    keep(cam, t < LEAP_SHOT3 ? 4 : 9);
+    // A hard cut between shots (the first frame of each), smooth within them.
+    const shot = t < LEAP_SHOT2 ? 0 : t < LEAP_SHOT3 ? 1 : 2;
+    // (Smoothed in its own vectors: the chase camera's are put back after every cutscene frame.)
+    if (shot !== this.leapShot) { this.leapShot = shot; this.leapPosS.copy(cam); this.leapLookS.copy(look); }
+    else {
+      const e = 1 - Math.exp(-dt * 8);
+      this.leapPosS.lerp(cam, e);
+      this.leapLookS.lerp(look, e);
+    }
+    this.camPos.copy(this.leapPosS);
+    this.camLook.copy(this.leapLookS);
+  }
+
+  /** The cinematic's over: back behind the car, wherever the autopilot has got it to. */
+  private endLeap() {
+    this.fallsT = -1;
+    this.leapRec = [];
+    this.leapShot = -1;
+    this.camInit = false;
+    this.trail.reset(); this.skids.lift();
+    this.flash.classList.remove("on"); void this.flash.offsetWidth; this.flash.classList.add("on");
   }
 
   /**

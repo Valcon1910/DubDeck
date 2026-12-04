@@ -134,9 +134,10 @@ code { font-family: var(--font-mono); font-size: 0.92em; background: var(--surfa
   border: 1px solid rgb(255 255 255 / 0.08); transition: transform 0.15s var(--ease), box-shadow 0.15s;
 }
 .vx-featured:hover { transform: translateY(-1px); box-shadow: 0 10px 28px rgb(35 229 255 / 0.18); }
-.vx-featured-art { position: relative; width: 96px; height: 72px; border-radius: 12px; overflow: hidden; background: linear-gradient(180deg, #7cc7ff, #2a1d5c); }
-.vx-featured-art span { position: absolute; left: 50%; bottom: -18px; width: 62%; height: 64px; transform: translateX(-50%) perspective(90px) rotateX(55deg);
-  background: repeating-linear-gradient(0deg, #3b3a52 0 10px, #34334a 10px 20px); border-left: 3px solid #ff3df2; border-right: 3px solid #23e5ff; }
+.vx-featured-art { position: relative; width: 96px; height: 72px; border-radius: 12px; overflow: hidden; flex: none; box-shadow: 0 6px 18px rgb(179 61 255 / 0.28), 0 0 0 1px rgb(35 229 255 / 0.12); transition: transform 0.2s ease, box-shadow 0.2s ease; }
+.vx-featured-art svg { display: block; width: 100%; height: 100%; }
+.vx-featured:hover .vx-featured-art { transform: scale(1.04) rotate(-1deg); box-shadow: 0 8px 24px rgb(255 61 139 / 0.35), 0 0 0 1px rgb(35 229 255 / 0.3); }
+@media (prefers-reduced-motion: reduce) { .vx-featured-art, .vx-featured:hover .vx-featured-art { transition: none; transform: none; } }
 .vx-featured-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .vx-featured-text strong { font-size: 20px; font-style: italic; letter-spacing: 0.03em; }
 .vx-featured-text .vx-muted { color: rgb(242 243 255 / 0.72); }
