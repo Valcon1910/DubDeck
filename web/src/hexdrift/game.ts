@@ -902,6 +902,24 @@ export class Game {
   private vz = new THREE.Vector3();
   private smoothN = new THREE.Vector3(0, 1, 0);
   private tmpV = new THREE.Vector3();
+  /** The car between the last two ticks (its way up and way forward too), for drawing and the camera. */
+  private tween: Snap = { x: 0, y: 0, z: 0, yaw: 0, nx: 0, ny: 1, nz: 0, loop: false, pipe: false, tx: 0, ty: 0, tz: 0 };
+
+  /** Between two ticks: round a loop or along a wall the car's tilt and heading turn smoothly with it, not in 60 Hz steps. */
+  private between(a: Snap, b: Snap, t: number): Snap {
+    const v = this.tween;
+    Object.assign(v, b);
+    if (a.loop !== b.loop || a.pipe !== b.pipe || t >= 1) return v;
+    const nx = a.nx + (b.nx - a.nx) * t, ny = a.ny + (b.ny - a.ny) * t, nz = a.nz + (b.nz - a.nz) * t;
+    const nl = Math.hypot(nx, ny, nz);
+    if (nl > 1e-6) { v.nx = nx / nl; v.ny = ny / nl; v.nz = nz / nl; }
+    if (b.loop) {
+      const tx = a.tx + (b.tx - a.tx) * t, ty = a.ty + (b.ty - a.ty) * t, tz = a.tz + (b.tz - a.tz) * t;
+      const tl = Math.hypot(tx, ty, tz);
+      if (tl > 1e-6) { v.tx = tx / tl; v.ty = ty / tl; v.tz = tz / tl; }
+    }
+    return v;
+  }
 
   private draw(alpha: number, dt: number) {
     let a = this.prev, b = this.cur;
@@ -929,7 +947,7 @@ export class Game {
     const sdt = dt * this.slow;
     if (this.coast) ({ x, y, z, yaw } = this.coastStep(sdt));
 
-    this.pose(this.car, this.smoothN, b, jump, x, y, z, yaw, dt);
+    this.pose(this.car, this.smoothN, this.between(a, b, t), jump, x, y, z, yaw, dt);
     const steer = this.race.inputs.length ? ((this.race.inputs[this.race.inputs.length - 1] & 15) - 7) / 7 : 0;
     const lastIn = this.race.inputs[this.race.inputs.length - 1] ?? 0;
     const shownSpeed = this.coast ? this.coast.v * 0.15 : car.speed;
@@ -1040,7 +1058,7 @@ export class Game {
       while (slipA < -Math.PI) slipA += Math.PI * 2;
       if (Math.abs(slipA) < 1.4) aim = yaw + Math.max(-0.5, Math.min(0.5, slipA * 0.55));
     }
-    const hold = !jump && (this.cur.loop || (this.cur.pipe && this.cur.ny < 0.25));
+    const hold = !jump && (this.tween.loop || (this.tween.pipe && this.tween.ny < 0.25));
     let dy = aim - this.camYaw;
     while (dy > Math.PI) dy -= Math.PI * 2;
     while (dy < -Math.PI) dy += Math.PI * 2;
@@ -1058,9 +1076,9 @@ export class Game {
     const dist = c.dist + (this.cam === 2 ? 0 : sp * 0.025);
     const want = this.vy.set(x - fx * dist, cyy + c.height, z - fz * dist);
     // On a pipe: the same camera, behind and above the car in its own frame (up the wall, on the roof).
-    const inPipe = this.cur.pipe && !jump;
+    const inPipe = this.tween.pipe && !jump;
     this.pipeK += ((inPipe ? 1 : 0) - this.pipeK) * ease(4);
-    if (inPipe) this.pipeT.lerp(this.pipeV.set(this.cur.tx, this.cur.ty, this.cur.tz), ease(this.cam === 2 ? 30 : 7)).normalize();
+    if (inPipe) this.pipeT.lerp(this.pipeV.set(this.tween.tx, this.tween.ty, this.tween.tz), ease(this.cam === 2 ? 30 : 7)).normalize();
     else this.pipeT.set(fx, 0, fz);
     const PT = this.pipeT, PN = this.smoothN;
     if (this.pipeK > 0.001) want.lerp(this.pipeV.set(x - PT.x * dist + PN.x * c.height, y - PT.y * dist + PN.y * c.height, z - PT.z * dist + PN.z * c.height), this.pipeK);
@@ -1071,9 +1089,9 @@ export class Game {
     if (this.pipeK > 0.001) this.camLook.lerp(this.pipeV.set(x + PT.x * 6 + PN.x * c.look, y + PT.y * 6 + PN.y * c.look, z + PT.z * 6 + PN.z * c.look), this.pipeK);
     // Round a loop: behind the car along the loop and above it toward the loop's middle,
     // turning with it, so the camera stays inside the loop instead of cutting through it.
-    const inLoop = this.cur.loop && !this.cur.pipe && !jump;
+    const inLoop = this.tween.loop && !this.tween.pipe && !jump;
     this.loopK += ((inLoop ? 1 : 0) - this.loopK) * Math.min(1, dt * (inLoop ? 10 : 3));
-    if (inLoop) this.loopT.set(this.cur.tx, this.cur.ty, this.cur.tz);
+    if (inLoop) this.loopT.set(this.tween.tx, this.tween.ty, this.tween.tz);
     if (inLoop && this.cam !== 2) {
       const n = this.smoothN, L = this.loopT, d = c.dist * 0.7, h = c.height + 0.4;
       this.camPos.lerp(this.vy.set(x - L.x * d + n.x * h, y - L.y * d + n.y * h, z - L.z * d + n.z * h), Math.min(1, dt * 20));
