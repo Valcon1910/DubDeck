@@ -5,6 +5,7 @@ import { Editable, useEdit } from "./editable";
 import { UpdateLog } from "./UpdateLog";
 import { isOwner, useVisitorEmail } from "./admins";
 import { CHAT_ON, UnreadBadge, useChat } from "./chat/store";
+import { HexdriftIcon } from "./HexdriftIcon";
 
 export interface Welcome { name: string; avatar: string }
 
@@ -122,7 +123,7 @@ export function GamesPage() {
         <Editable as="p" className="vx-muted" path="games.intro" placeholder="Introduction (optional)" multiline />
       </header>
       <a className="vx-featured" href="#/hexdrift">
-        <span className="vx-featured-art" aria-hidden="true"><span /></span>
+        <span className="vx-featured-art" aria-hidden="true"><HexdriftIcon /></span>
         <span className="vx-featured-text">
           <span className="vx-eyebrow">New</span>
           <strong>Hexdrift</strong>

@@ -10,6 +10,7 @@
 // Only + - * / and sqrt (and Math.imul in the hash).
 import { CELL, CURVE_OUT, DIRV, HALF_W, key, local, type Track } from "./track.ts";
 import { distTo, hash, NO_GROUND, terrainAt } from "./terrain.ts";
+import { dcos, dsin } from "./math.ts";
 import { compose } from "./kit.ts";
 import { GAP, landAt, MAT, roadDist, WALL_T, WL, WR, type Sample } from "./road.ts";
 
@@ -383,11 +384,28 @@ function solidAt(theme: string, x: number, z: number, d: number, v: number, add:
   }
 }
 
+type SolidCar = { x: number; y: number; z: number; vx: number; vz: number; yaw?: number };
+
 /**
- * Pushes the car (a circle of radius cr, from y to y + ch) out of any solid
- * it's in. Returns how hard it hit (speed into the solid), or 0.
+ * Pushes the car out of any solid it's in: a circle of radius cr (from y to
+ * y + ch), or with `reach` and its yaw, a row of three such circles along
+ * the car from nose to tail (a long body). Returns how hard it hit (speed
+ * into the solid), or 0.
  */
-export function hitSolids(track: Track, car: { x: number; y: number; z: number; vx: number; vz: number }, cr: number, ch: number): number {
+export function hitSolids(track: Track, car: SolidCar, cr: number, ch: number, reach = 0): number {
+  if (!reach || car.yaw === undefined) return hitCircle(track, car, cr, ch);
+  const fx = dsin(car.yaw), fz = dcos(car.yaw);
+  let hard = hitCircle(track, car, cr, ch);
+  for (const o of [reach, -reach]) {
+    car.x += fx * o; car.z += fz * o;
+    const h = hitCircle(track, car, cr, ch);
+    car.x -= fx * o; car.z -= fz * o;
+    if (h > hard) hard = h;
+  }
+  return hard;
+}
+
+function hitCircle(track: Track, car: SolidCar, cr: number, ch: number): number {
   const list = propsOf(track).cells.get(key(Math.round(car.x / CELL), Math.round(car.z / CELL)));
   if (!list) return 0;
   let hard = 0;
