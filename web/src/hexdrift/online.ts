@@ -152,6 +152,15 @@ export async function recordRun(sb: SupabaseClient, map: string) {
   return r ? { email: r.email as string, ticks: r.ticks as number, inputs: fromB64(r.inputs as string) } : null;
 }
 
+/** One player's record run on a map (to watch it played back): their time, inputs and car look. */
+export async function playerRun(sb: SupabaseClient, map: string, email: string) {
+  const r = await withLook((cols) => sb.from(TABLE).select(cols).eq("map", map).eq("email", email).eq("v", PHYSICS_V).limit(1), "email,ticks,inputs");
+  if (r.error) throw r.error;
+  const row = (r.data as unknown as Record<string, unknown>[] | null)?.[0];
+  if (!row) return null;
+  return { email: row.email as string, ticks: row.ticks as number, inputs: fromB64(row.inputs as string), look: parseLook(row.look) };
+}
+
 /** A player's records on every map. */
 export async function playerRecords(sb: SupabaseClient, email: string) {
   const { data, error } = await sb.from(TABLE).select("map,email,ticks,set_at").eq("email", email).eq("v", PHYSICS_V);

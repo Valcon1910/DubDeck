@@ -12,7 +12,7 @@ import { CELL, CURVE_OUT, DIRV, HALF_W, key, local, type Track } from "./track.t
 import { distTo, hash, NO_GROUND, terrainAt } from "./terrain.ts";
 import { dcos, dsin } from "./math.ts";
 import { compose } from "./kit.ts";
-import { GAP, landAt, MAT, roadDist, WALL_T, WL, WR, type Sample } from "./road.ts";
+import { GAP, landAt, MAT, roadDist, WALL_T, waterAt, WL, WR, type Sample } from "./road.ts";
 
 export type SolidKind = "tower" | "butte" | "berg" | "dune" | "stand" | "parked" | "rock" | "pine" | "palm" | "hotel" | "chalet" | "pylon" | "kit";
 
@@ -280,7 +280,8 @@ function roadProps(track: Track): Props {
     if (!clearOf(s, gap)) return;
     const t = terrainAt(track, s.x, s.z);
     if (t.h <= NO_GROUND || t.ravine) return;
-    if (sea !== undefined && t.h < sea + 0.4) return;
+    const wl = sea ?? waterAt(road.land, s.x, s.z);
+    if (wl !== undefined && t.h < wl + 0.4) return;
     for (const o of list) {
       const dx = o.x - s.x, dz = o.z - s.z, rr = reachOf(o) + reachOf(s) * 0.8;
       if (dx * dx + dz * dz < rr * rr) return;
