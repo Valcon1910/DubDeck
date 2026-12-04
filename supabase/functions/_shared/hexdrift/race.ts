@@ -27,7 +27,10 @@ const ENGINE = 14;
 const VMAX = 62;
 const BOOST = 80;
 const GRAVITY = 32;
-const CAR_R = 1.1;
+// The car's body for collisions: one box for every car, from tyre edge to tyre
+// edge (2.2 m) and bumper to bumper (4.8 m): about a sports car's size.
+const CAR_HW = 1.1;
+const CAR_HL = 2.4;
 const CAR_H = 1.2; // the car's height, for hitting things above it
 const STEP = 0.5; // curbs this high are driven over
 const STEP_OFF = 1.6; // and road edges this high from the bank beside them
@@ -231,12 +234,12 @@ export function step(r: Race, byte: number) {
   }
   if (r.track.road) {
     const road = r.track.road;
-    const w = alongCar(car, px, pz, (qx, qz) => roadSolids(road, car, qx, qz, CAR_R, CAR_H));
+    const w = alongCar(car, px, pz, (qx, qz) => roadSolids(road, car, qx, qz, CAR_HW, CAR_H, CAR_HL));
     if (w > car.hit) car.hit = w;
     gates(r, px, pz);
     if (r.phase !== "running") return;
   } else alongCar(car, px, pz, (qx, qz) => { solids(r, qx, qz); return 0; });
-  const hard = hitSolids(r.track, car, CAR_R, CAR_H);
+  const hard = hitSolids(r.track, car, CAR_HW, CAR_H, CAR_HL - CAR_HW);
   if (hard > car.hit) car.hit = hard;
   if (r.track.parts) {
     const h = hitParts(r.track.parts, car, car.part !== "");
@@ -334,13 +337,16 @@ function stickLoop(car: Car, L: Loop, th: number, l: number) {
 
 function loopStep(r: Race, steer: number, gas: boolean, brake: boolean, drift: boolean) {
   const car = r.car, L = r.track.road!.loops[car.loop];
+  const g = GRAVITY * r.track.grav;
   const nx = car.nx, ny = car.ny, nz = car.nz;
   let [x, y, z, vx, vy, vz] = surfaceMove(r, steer, gas, brake, drift);
   const px = car.x, pz = car.z;
   car.vx = vx; car.vy = vy; car.vz = vz;
-  let [th, l, d] = loopProbe(L, x, y, z, car.ls / L.r);
-  if (th >= TAU || th < 0) {
-    // Round and out onto the road beyond (or rolled back out the way in).
+  let [th, l] = loopProbe(L, x, y, z, car.ls / L.r);
+  // Its ends lie flat on the road: rolling out (either way) is back on it.
+  const A = loopAxes(L, th < 0 ? 0 : th > TAU ? TAU : th);
+  const va = vx * A[3] + vy * A[4] + vz * A[5];
+  if (th >= TAU || th < 0 || (th > TAU - 0.2 && va > 0) || (th < 0.2 && va < 0)) {
     car.x = x; car.y = L.y; car.z = z; car.vy = 0;
     car.nx = 0; car.ny = 1; car.nz = 0;
     turn(car, loopLean(L));
@@ -348,16 +354,21 @@ function loopStep(r: Race, steer: number, gas: boolean, brake: boolean, drift: b
     gates(r, px, pz);
     return;
   }
-  if (d > 1e-4) {
-    // Too slow to stay pressed on: falling.
+  // What it takes to hold the car to the curve (v²/r), against gravity's pull
+  // off it and the downforce pressing it on: the loop pushes back with the
+  // rest. Nothing pulls: when that push would go below nothing, it lets go.
+  const v2 = vx * vx + vy * vy + vz * vz;
+  const press = va * va / L.r + g * A[1] + g * v2 / (HOLD * HOLD);
+  if (press < 0) {
+    // Too slow over the top: it falls, nose the way it's going.
     car.x = x; car.y = y; car.z = z;
+    if (vx * vx + vz * vz > 4) { car.tx = vx; car.ty = 0; car.tz = vz; }
     unstick(car, false);
     return;
   }
-  const A = loopAxes(L, th);
-  keepOn(car, vx, vy, vz, A);
+  car.load = press;
   // The rails along its edges hold the car in.
-  const lim = L.hw - CAR_R * 0.6;
+  const lim = L.hw - CAR_HW;
   if (l > lim || l < -lim) {
     const sd = l > 0 ? 1 : -1, out = vx * A[6] + vy * A[7] + vz * A[8];
     l = sd * lim;
@@ -391,9 +402,10 @@ function loopContact(r: Race, px: number, py: number, pz: number): boolean {
     if (l > L.hw || l < -L.hw) continue;
     const d0 = loopProbe(L, px, py, pz, th)[2];
     if (d0 >= 0 && d < 0 && d0 < 4) {
-      // Came down onto its inside.
+      // Came down onto its inside: it carries on the way it's moving.
       car.loop = i; car.load = GRAVITY * r.track.grav;
-      if (car.tx * car.tx + car.ty * car.ty + car.tz * car.tz < 0.5) { car.tx = dsin(car.yaw); car.ty = 0; car.tz = dcos(car.yaw); }
+      if (car.vx * car.vx + car.vy * car.vy + car.vz * car.vz > 4) { car.tx = car.vx; car.ty = car.vy; car.tz = car.vz; }
+      else if (car.tx * car.tx + car.ty * car.ty + car.tz * car.tz < 0.5) { car.tx = dsin(car.yaw); car.ty = 0; car.tz = dcos(car.yaw); }
       stickLoop(car, L, th, l);
       return true;
     }
@@ -601,14 +613,25 @@ function solids(r: Race, px: number, pz: number) {
   }
 }
 
+/** How far the car's box reaches along a direction (dx, dz) on the ground. */
+function reachAlong(car: Car, dx: number, dz: number) {
+  const fx = dsin(car.yaw), fz = dcos(car.yaw);
+  const a = fx * dx + fz * dz, b = fx * dz - fz * dx;
+  return CAR_HL * (a < 0 ? -a : a) + CAR_HW * (b < 0 ? -b : b);
+}
+
 function hitPiece(car: Car, p: Piece, px: number, pz: number) {
   const { u, w } = local(p, car.x, car.z);
   const curve = p.t === "curveL" || p.t === "curveR";
   if (curve) {
     if (u < -CELL / 2 || u > CELL / 2 || w < -CELL / 2 || w > CELL / 2) return;
-  } else if (w < -CELL / 2 - (p.endIn ? CAR_R : 0) || w > CELL / 2 + (p.endOut ? CAR_R : 0)) return;
+  }
   const [fx, fz] = DIRV[p.d];
   const [rx, rz] = DIRV[(p.d + 1) % 4];
+  if (!curve) {
+    const ahead = reachAlong(car, fx, fz);
+    if (w < -CELL / 2 - (p.endIn ? ahead : 0) || w > CELL / 2 + (p.endOut ? ahead : 0)) return;
+  }
   // c runs across the road (or out from a curve's centre); [a, b] is the road.
   let c: number, pc: number, a: number, b: number, dx: number, dz: number;
   if (curve) {
@@ -625,33 +648,35 @@ function hitPiece(car: Car, p: Piece, px: number, pz: number) {
   }
   const h = heightAlong(p, w);
   const wt = p.wall ? WALL_T : 0;
-  push(car, p, c, w, h - THICK, h, a - wt, b + wt, false, dx, dz, fx, fz, curve, pc);
+  // The box, turned as the car is: how far it reaches across and along this piece.
+  const cr = reachAlong(car, dx, dz), cl = reachAlong(car, fx, fz);
+  push(car, p, c, w, h - THICK, h, a - wt, b + wt, false, dx, dz, fx, fz, curve, pc, cr, cl);
   if (p.wall) {
-    push(car, p, c, w, h, h + WALL_H, a - WALL_T, a, true, dx, dz, fx, fz, curve, pc);
-    push(car, p, c, w, h, h + WALL_H, b, b + WALL_T, true, dx, dz, fx, fz, curve, pc);
+    push(car, p, c, w, h, h + WALL_H, a - WALL_T, a, true, dx, dz, fx, fz, curve, pc, cr, cl);
+    push(car, p, c, w, h, h + WALL_H, b, b + WALL_T, true, dx, dz, fx, fz, curve, pc, cr, cl);
   }
 }
 
 /** Pushes the car out of one solid block (lo..hi across, y0..y1 up) the shortest way. */
 function push(car: Car, p: Piece, c: number, w: number, y0: number, y1: number, lo: number, hi: number,
-  wall: boolean, dx: number, dz: number, fx: number, fz: number, curve: boolean, pc: number) {
+  wall: boolean, dx: number, dz: number, fx: number, fz: number, curve: boolean, pc: number, cr: number, cl: number) {
   const eps = 1e-4;
-  if (c + CAR_R <= lo || c - CAR_R >= hi || car.y + CAR_H <= y0 + eps || car.y >= y1 - eps) return;
+  if (c + cr <= lo || c - cr >= hi || car.y + CAR_H <= y0 + eps || car.y >= y1 - eps) return;
   // From the bank beside the road the car can drive back up onto it.
   if (!wall && car.offroad && y1 - car.y <= STEP_OFF) return;
   let best = Infinity, kind = 0;
   const take = (pen: number, k: number) => { if (pen < best) { best = pen; kind = k; } };
   if (wall) {
     // Walls are thin: push back to the side the car came from.
-    if (pc < (lo + hi) / 2) take(c + CAR_R - lo, 1); else take(hi - (c - CAR_R), 2);
+    if (pc < (lo + hi) / 2) take(c + cr - lo, 1); else take(hi - (c - cr), 2);
   } else {
-    take(c + CAR_R - lo, 1);
-    take(hi - (c - CAR_R), 2);
+    take(c + cr - lo, 1);
+    take(hi - (c - cr), 2);
     take(car.y + CAR_H - y0, 3);
     if (y1 - car.y <= STEP) take(y1 - car.y, 4);
     if (!curve) {
-      take(p.endIn ? w + CAR_R + CELL / 2 : Infinity, 5);
-      take(p.endOut ? CELL / 2 - (w - CAR_R) : Infinity, 6);
+      take(p.endIn ? w + cl + CELL / 2 : Infinity, 5);
+      take(p.endOut ? CELL / 2 - (w - cl) : Infinity, 6);
     }
   }
   if (best === Infinity) return;

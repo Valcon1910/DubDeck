@@ -23,7 +23,7 @@ import { blobShadow, buildCar, loadBody, loadWheels, type CarModel } from "./ren
 import type { Controls } from "./input.ts";
 import { applyCar, decodeCar, encodeCar, stepRemote } from "./netcar.ts";
 import { dcos, dsin } from "./sim/math.ts";
-import { roadNear, TUN } from "./sim/road.ts";
+import { hallRise, roadNear, TUN, TUN_OUT, tunnelInto } from "./sim/road.ts";
 import { DEFAULT_LOOK, itemOf, type Item, type Look } from "./garage.ts";
 import { FinishFx, Trail, trailDef, type FinishKind } from "./render/fx.ts";
 import { play, preloadSounds } from "./ui/sound.ts";
@@ -87,7 +87,8 @@ interface Remote { model: CarModel; n: THREE.Vector3; race: Race | null; held: n
 /** A remote car with no packet for this long is hidden (and can't be bumped into). */
 const REMOTE_STALE = 4000;
 /** Car bodies for bumping: two circles along each car. */
-const BUMP_R = 1.25, BUMP_AT = 1.15;
+// Two circles along each car, as wide as the car from tyre to tyre and as long as it (the same box as the sim's).
+const BUMP_R = 1.1, BUMP_AT = 1.3;
 
 const snap = (r: Race): Snap => ({ x: r.car.x, y: r.car.y, z: r.car.z, yaw: r.car.yaw, nx: r.car.nx, ny: r.car.ny, nz: r.car.nz, loop: r.car.loop >= 0 || r.car.pipe >= 0, pipe: r.car.pipe >= 0, tx: r.car.tx, ty: r.car.ty, tz: r.car.tz });
 
@@ -162,6 +163,11 @@ export class Game {
   private pipeV = new THREE.Vector3();
   private upV = new THREE.Vector3();
   private camInit = false;
+  /** Each car's turn back upright after leaving a loop or a wall (see pose). */
+  private tumble = new WeakMap<CarModel, { q: THREE.Quaternion; was: boolean; t: number }>();
+  private tumbleQ = new THREE.Quaternion();
+  private tumbleP = new THREE.Vector3();
+  private tumbleS = new THREE.Vector3(1, 1, 1);
   private respawnHeld = false;
   private botAt = { i: 0 };
   private ratio: number;
@@ -975,16 +981,30 @@ export class Game {
     }
     // Chase camera.
     const c = CAMS[this.cam];
-    let dy = yaw - this.camYaw;
+    // Where the camera wants to look: mostly the way the car points, swung part
+    // of the way toward the way it's actually going (a drift doesn't fling the
+    // view out sideways). Round a loop or upside down on a roof ride the heading
+    // flips over the top: the camera holds its own way instead of chasing it.
+    const vcar = this.spec ? this.remotes.get(this.spec)?.race?.car : car;
+    let aim = yaw;
+    if (vcar && this.cam !== 2 && Math.hypot(vcar.vx, vcar.vz) > 6) {
+      let slipA = Math.atan2(vcar.vx, vcar.vz) - yaw;
+      while (slipA > Math.PI) slipA -= Math.PI * 2;
+      while (slipA < -Math.PI) slipA += Math.PI * 2;
+      if (Math.abs(slipA) < 1.4) aim = yaw + Math.max(-0.5, Math.min(0.5, slipA * 0.55));
+    }
+    const hold = !jump && (this.cur.loop || (this.cur.pipe && this.cur.ny < 0.25));
+    let dy = aim - this.camYaw;
     while (dy > Math.PI) dy -= Math.PI * 2;
     while (dy < -Math.PI) dy += Math.PI * 2;
     // Smoothing that's the same at any frame rate.
     const ease = (rate: number) => 1 - Math.exp(-dt * rate);
-    this.camYaw += dy * ease(this.cam === 2 ? 30 : 7);
+    if (!hold) this.camYaw += dy * ease(this.cam === 2 ? 30 : 6);
     if (jump) this.camYaw = yaw;
-    // The car's height, smoothed: bumps in the road don't shake the view (jumps and ramps still follow).
+    // The car's height, smoothed: bumps in the road don't shake the view, and
+    // drops and climbs glide (a spring that catches up faster the further off it is).
     const yGap = y - this.camY;
-    this.camY = !this.camInit || jump || Math.abs(yGap) > 6 ? y : this.camY + yGap * ease(this.cam === 2 ? 25 : 9);
+    this.camY = !this.camInit || jump ? y : this.camY + yGap * ease(this.cam === 2 ? 25 : 7 + Math.min(10, Math.abs(yGap)));
     const cyy = this.cam === 2 ? y : this.camY;
     const fx = Math.sin(this.camYaw), fz = Math.cos(this.camYaw);
     const sp = Math.abs(this.spec ? specSpeed : car.speed);
@@ -1039,6 +1059,8 @@ export class Game {
       const need = this.camClear(this.camPos);
       this.camLift += (need - this.camLift) * ease(need > this.camLift ? 6 : 1.5);
       this.camera.position.y += this.camLift;
+      // In a tunnel: never through its walls or its roof.
+      if (!cut) this.keepInTunnel(this.camera.position);
       if (this.shake > 0.002) {
         // A short shake for hits and hard landings: a quick smooth wobble, not frame-to-frame noise.
         const k = this.shake * 0.5, w = performance.now() / 1000;
@@ -1254,6 +1276,26 @@ export class Game {
   }
 
   /** How far the camera must rise to be clear of any solid prop it's in (0 when clear). */
+/** Keeps a camera point inside the tunnel it's in: between its walls and under its arch. */
+  private keepInTunnel(p: THREE.Vector3) {
+    const rd = this.race.track.road;
+    if (!rd) return;
+    const q = roadNear(rd, p.x, p.z, 8);
+    if (!q || !(q.seg.flags & TUN)) return;
+    const sg = q.seg, hw = sg.hw0 + (sg.hw1 - sg.hw0) * q.t, floor = sg.ay + (sg.by - sg.ay) * q.t;
+    // Over the hill the tunnel runs under: not in it.
+    if (p.y < floor - 1 || p.y > floor + 12 + hallRise(tunnelInto(rd, sg.strand, sg.i))) return;
+    const lim = hw + TUN_OUT - 0.7;
+    const lat = Math.max(-lim, Math.min(lim, q.lat));
+    if (lat !== q.lat) { p.x += -sg.fz * (lat - q.lat); p.z += sg.fx * (lat - q.lat); }
+    // The arch: walls 5.2 m high, rounding over to 8.4 m in the middle. A jungle
+    // cave is an oval 8.5 m high, and higher in the hall at its way in.
+    const u = lat / (hw + TUN_OUT);
+    const arch = Math.sqrt(Math.max(0, 1 - u * u));
+    const roof = (this.biomeId === "jungle" ? floor + 8.2 * arch + hallRise(tunnelInto(rd, sg.strand, sg.i)) : floor + 5.2 + 3.2 * arch) - 0.7;
+    if (p.y > roof) p.y = Math.max(floor + 1.2, roof);
+  }
+
   private camClear(p: THREE.Vector3): number {
     const list = propsOf(this.race.track).cells.get(key(Math.round(p.x / CELL), Math.round(p.z / CELL)));
     if (!list) return 0;
@@ -1542,6 +1584,20 @@ export class Game {
     this.vx.crossVectors(n, this.vz).normalize();
     this.vz.crossVectors(this.vx, n).normalize();
     this.tmpM.makeBasis(this.vx, n, this.vz).setPosition(x, y, z);
+    // Off a loop or a wall into the air: the car turns back upright over a
+    // moment (it tumbles), instead of flipping over in a single frame.
+    let tb = this.tumble.get(model);
+    if (!tb) this.tumble.set(model, tb = { q: new THREE.Quaternion(), was: false, t: 9 });
+    this.tumbleQ.setFromRotationMatrix(this.tmpM);
+    if (b.loop || b.pipe || jump) { tb.was = b.loop || b.pipe; tb.t = 9; tb.q.copy(this.tumbleQ); }
+    else {
+      if (tb.was) { tb.was = false; tb.t = 0; }
+      tb.t += dt;
+      if (tb.t < 0.8) {
+        tb.q.slerp(this.tumbleQ, 1 - Math.exp(-dt * 7));
+        this.tmpM.compose(this.tumbleP.set(x, y, z), tb.q, this.tumbleS);
+      } else tb.q.copy(this.tumbleQ);
+    }
     model.root.matrixAutoUpdate = false;
     model.root.matrix.copy(this.tmpM);
     model.root.matrixWorldNeedsUpdate = true;

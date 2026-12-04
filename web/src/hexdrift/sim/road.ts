@@ -957,7 +957,17 @@ export const WALL_H = 1.3, WALL_T = 0.6, THICK = 1.2;
  * Walls along the road's edges, and the underside of a road above. Pushes the
  * car (radius cr, height ch) out. Returns how hard it hit.
  */
-export function roadSolids(road: Road, car: { x: number; y: number; z: number; vx: number; vy: number; vz: number }, px: number, pz: number, cr: number, ch: number): number {
+/** How tall a tunnel's walls are (the cave's sides reach the roof). */
+const TUN_H = 8;
+/** How far out from the road's edge a tunnel's walls stand (as drawn). */
+export const TUN_OUT = 0.8;
+
+/**
+ * The road's solid parts against the car: its body and its walls (a tunnel
+ * has walls both sides, as high as its roof). The car is a box `cr` wide each
+ * side and `cl` long each way, turned by its yaw (round when cl is left out).
+ */
+export function roadSolids(road: Road, car: { x: number; y: number; z: number; vx: number; vy: number; vz: number; yaw?: number }, px: number, pz: number, cr: number, ch: number, cl = cr): number {
   const list = road.grid.get(bkey(Math.floor(car.x / RB), Math.floor(car.z / RB)));
   if (!list) return 0;
   let hard = 0;
@@ -1001,25 +1011,33 @@ export function roadSolids(road: Road, car: { x: number; y: number; z: number; v
         }
       }
     }
-    if (!(sg.flags & (WL | WR))) continue;
+    const tun = (sg.flags & TUN) !== 0;
+    if (!(sg.flags & (WL | WR)) && !tun) continue;
     const plat = -(px - sg.ax) * sg.fz + (pz - sg.az) * sg.fx;
+    // The box against this wall: its reach across the road, at the car's angle to it.
+    let ext = cr;
+    if (car.yaw !== undefined && cl !== cr) {
+      const fx = dsin(car.yaw), fz = dcos(car.yaw);
+      const a = fx * sg.fx + fz * sg.fz, b = fx * sg.fz - fz * sg.fx;
+      ext = cr * (a < 0 ? -a : a) + cl * (b < 0 ? -b : b);
+    }
     for (let side = -1; side <= 1; side += 2) {
-      if (!(sg.flags & (side < 0 ? WL : WR))) continue;
-      const e = side * hw;
-      const he = hc + bk * e;
-      if (car.y >= he + WALL_H || car.y + ch <= he - 3) continue;
+      if (!tun && !(sg.flags & (side < 0 ? WL : WR))) continue;
+      const e = side * (tun ? hw + TUN_OUT : hw);
+      const he = hc + bk * (tun ? side * hw : e);
+      if (car.y >= he + (tun ? TUN_H : WALL_H) || car.y + ch <= he - 3) continue;
       // How deep into the wall (0..: from the road side, or from outside).
       let pen = 0, dir = 0;
       const inside = side > 0 ? plat < e + WALL_T / 2 : plat > e - WALL_T / 2;
       if (inside) {
-        pen = side > 0 ? q.lat + cr - e : e - (q.lat - cr);
+        pen = side > 0 ? q.lat + ext - e : e - (q.lat - ext);
         dir = -side;
       } else {
         const out = e + side * WALL_T;
-        pen = side > 0 ? out - (q.lat - cr) : q.lat + cr - out;
+        pen = side > 0 ? out - (q.lat - ext) : q.lat + ext - out;
         dir = side;
       }
-      if (pen <= 0 || pen > cr + WALL_T + 1.5) continue;
+      if (pen <= 0 || pen > ext + WALL_T + 1.5) continue;
       if (onOther(road, sg.strand, car.x, car.y, car.z)) continue;
       // The wall's normal (toward where the car should go).
       const nx = -sg.fz * dir, nz = sg.fx * dir;
@@ -1168,6 +1186,36 @@ export function roadNear(road: Road, x: number, z: number, max: number): { seg: 
     }
   }
   return best;
+}
+
+/**
+ * A jungle cave's way in is a tall hall behind the waterfall (the jump into it
+ * comes in high), its roof coming down to the cave's own over the first
+ * HALL_LEN metres. Looks and the camera only: the physics has no roof.
+ */
+export const HALL_H = 13, HALL_LEN = 75;
+/** How much higher than the cave's roof the hall's is, `into` metres in. */
+export function hallRise(into: number) {
+  const u = 1 - into / HALL_LEN;
+  return u <= 0 ? 0 : HALL_H * u * u * (3 - 2 * u);
+}
+
+const tunIn = new WeakMap<Road, Float32Array[]>();
+/** Metres into the tunnel at a strand's sample (since it began; 0 where there's none). */
+export function tunnelInto(road: Road, strand: number, i: number): number {
+  let all = tunIn.get(road);
+  if (!all) {
+    all = road.strands.map((st) => {
+      const a = new Float32Array(st.pts.length);
+      let s0 = -1;
+      st.pts.forEach((p, k) => {
+        if (p.flags & TUN) { if (s0 < 0) s0 = p.s; a[k] = p.s - s0; } else s0 = -1;
+      });
+      return a;
+    });
+    tunIn.set(road, all);
+  }
+  return all[strand]?.[i] ?? 0;
 }
 
 /** A random number 0..1 from integers (for laying out scenery). */
