@@ -56,6 +56,11 @@
   },
   "updates": [
     {
+      "id": "pub-20261205012353",
+      "date": "2026-12-05T01:23:53.915Z",
+      "text": ""
+    },
+    {
       "id": "pub-20261126134302",
       "date": "2026-11-26T13:43:02.848Z",
       "text": "General\n- profile pictures now accept gifs\n\nChat\n- new tutorial\n- gif and video player\n- emoji reactions\nHexdrift\n- added map editor and creator\n- overhauled maps and vehicles\n- new UI style and animations"
