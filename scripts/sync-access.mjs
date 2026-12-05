@@ -62,6 +62,30 @@ async function call(method, body) {
   return data.access;
 }
 
+/**
+ * Verified personal emails linked to members on this list (from Supabase), so
+ * members can also sign in with them. Needs SUPABASE_ACCESS_TOKEN and
+ * SUPABASE_PROJECT_REF; without them, or if the lookup fails, adds none.
+ */
+async function linkedPersonal(list) {
+  const token = process.env.SUPABASE_ACCESS_TOKEN, ref = process.env.SUPABASE_PROJECT_REF;
+  if (!token || !ref) return [];
+  try {
+    const res = await fetch(`https://api.supabase.com/v1/projects/${ref}/database/query`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ query: "select email, personal from public.personal_emails where verified and personal <> ''" }),
+    });
+    if (!res.ok) { console.log(`::warning::Couldn't read linked personal emails (HTTP ${res.status}).`); return []; }
+    const rows = await res.json();
+    const onList = (e) => list.emails.includes(e) || list.domains.some((d) => e.endsWith("@" + d));
+    return [...new Set(rows.filter((r) => onList(String(r.email).toLowerCase()) && EMAIL.test(r.personal)).map((r) => String(r.personal).toLowerCase()))];
+  } catch (e) {
+    console.log(`::warning::Couldn't read linked personal emails: ${e.message}`);
+    return [];
+  }
+}
+
 const want = load();
 if (process.argv.includes("--check")) {
   console.log(`${FILE} is valid: ${want.emails.length} email(s), ${want.domains.length} domain(s).`);
@@ -73,6 +97,12 @@ if (!SLUG) {
   // Nothing to update yet; the deploy workflow applies the list when it creates the Site.
   console.log(`::notice::No ${SITE_NAME} Site yet; the next deploy applies the access list.`);
   process.exit(0);
+}
+
+const personal = await linkedPersonal(want);
+if (personal.length) {
+  want.emails = [...new Set([...want.emails, ...personal])].sort();
+  console.log(`Linked personal emails: ${personal.length}`);
 }
 
 const current = await call("GET");

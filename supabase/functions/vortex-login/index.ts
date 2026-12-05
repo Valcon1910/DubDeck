@@ -47,8 +47,15 @@ async function call(path: string, key: string, init: { method?: string; body?: u
 Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "Use POST" }, 405);
   if (SECRET.length < 32 || !same(req.headers.get("x-vortex-secret") ?? "", SECRET)) return json({ error: "Not allowed" }, 403);
-  const email = (req.headers.get("x-vortex-email") ?? "").trim().toLowerCase();
+  let email = (req.headers.get("x-vortex-email") ?? "").trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ error: "Sign in to Vortex first" }, 401);
+
+  // Signed in with a verified personal email: use the member account it's linked to.
+  const own = await call(`/rest/v1/profiles?select=email&email=eq.${encodeURIComponent(email)}`, SERVICE);
+  if (own.ok && !own.data?.length) {
+    const linked = await call(`/rest/v1/personal_emails?select=email&verified=eq.true&personal=eq.${encodeURIComponent(email)}`, SERVICE);
+    if (linked.ok && linked.data?.length === 1) email = String(linked.data[0].email);
+  }
 
   const who = encodeURIComponent(email);
   const profile = await call(`/rest/v1/profiles?select=member&email=eq.${who}`, SERVICE);

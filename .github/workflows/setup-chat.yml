@@ -110,6 +110,13 @@ jobs:
           fi
           npx -y supabase@2.122.1 functions deploy vortex-email --project-ref "$SUPABASE_PROJECT_REF" --no-verify-jwt --use-api
 
+      - name: Let linked personal emails into the test site
+        env:
+          HERENOW_SITE_NAME: Vortex Engine (test)
+          HERENOW_SITE_FILE: config/site-test.json
+          HERENOW_ACCESS_FILE: config/allowed-emails-test.json
+        run: node scripts/sync-access.mjs
+
       - name: Check the sign-in bridge
         run: |
           F="https://$SUPABASE_PROJECT_REF.supabase.co/functions/v1/vortex-login"

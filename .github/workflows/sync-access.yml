@@ -11,6 +11,9 @@ on:
       - config/allowed-emails-test.json
       - scripts/sync-access.mjs
   workflow_dispatch:
+  # Picks up personal emails members link and verify on their profile.
+  schedule:
+    - cron: "17 * * * *"
 
 permissions:
   contents: read
@@ -37,12 +40,16 @@ jobs:
 
       - name: Apply to the published site
         env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
           HERENOW_API_KEY: ${{ secrets.HERENOW_API_KEY }}
           HERENOW_SLUG: ${{ vars.HERENOW_SLUG }}
         run: node scripts/sync-access.mjs
 
       - name: Apply to the test site
         env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
           HERENOW_API_KEY: ${{ secrets.HERENOW_API_KEY }}
           HERENOW_SITE_NAME: Vortex Engine (test)
           HERENOW_SITE_FILE: config/site-test.json
