@@ -135,6 +135,19 @@ jobs:
           fi
           npx -y supabase@2.122.1 functions deploy hexdrift-turn --project-ref "$SUPABASE_PROJECT_REF" --no-verify-jwt --use-api
 
+      - name: Deploy Vortex email (personal email + announcements)
+        env:
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+        run: |
+          # The Gmail app password stays in Supabase: browsers never see it.
+          if [ -n "$GMAIL_USER" ] && [ -n "$GMAIL_APP_PASSWORD" ]; then
+            npx -y supabase@2.122.1 secrets set --project-ref "$SUPABASE_PROJECT_REF" GMAIL_USER="$GMAIL_USER" GMAIL_APP_PASSWORD="$GMAIL_APP_PASSWORD"
+          else
+            echo "::warning::GMAIL_USER / GMAIL_APP_PASSWORD aren't set: personal email stays off until they are."
+          fi
+          npx -y supabase@2.122.1 functions deploy vortex-email --project-ref "$SUPABASE_PROJECT_REF" --no-verify-jwt --use-api
+
       - name: Install
         working-directory: web
         run: npm ci
