@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { nameFromEmail, type Prefs, type TextSize, type ThemePref } from "./account";
 import { AvatarCrop } from "./AvatarCrop";
 import { cropStyle, readCrop, stripCrop } from "./crop";
+import { PersonalEmailSetting } from "./PersonalEmail";
 
 const ACCENTS = ["#6c4ce0", "#2563eb", "#0891b2", "#059669", "#d97706", "#e4572e", "#db2777", "#111827"];
 
@@ -53,6 +54,7 @@ export function Settings({ prefs, update, email, gravatar, siteAccent, onClose }
             <input type="text" maxLength={40} value={prefs.name} placeholder={nameFromEmail(email)} onChange={(e) => update({ name: e.target.value })} />
           </label>
           <p className="vx-muted vx-small">Signed in as {email ?? "—"}</p>
+          <PersonalEmailSetting />
         </section>
 
         <section className="vx-set-group">
