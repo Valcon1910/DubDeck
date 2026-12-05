@@ -4,6 +4,9 @@ import { CONTENT_PATH, commit, GitHubError, readJson } from "./github";
 import { imageSrc, normalize, useContent, type Announcement, type Attachment } from "./content";
 import { prepareImage } from "./images";
 import { ReactionBar, tallyReactions } from "./reactions";
+import { useChat } from "./chat/store";
+import { emailAnnouncement } from "./PersonalEmail";
+import { isOwner } from "./admins";
 
 const TOKEN = ""; // added by the site's /gh route
 /* ---------- the page ---------- */
@@ -285,6 +288,9 @@ interface Pending { key: string; name: string; kind: Attachment["kind"]; ext: st
 /** Editors: write a new announcement, or edit one (title, description, photos, videos and files). */
 function Composer({ initial, onDone, onCancel }: { initial?: Announcement; onDone: (a: Announcement) => void; onCancel?: () => void }) {
   const [title, setTitle] = useState(initial?.title ?? "");
+  const chat = useChat();
+  const mailSb = chat?.status === "ready" && isOwner(chat.me ?? "") ? chat.sb : null;
+  const [mailIt, setMailIt] = useState(false);
   const [text, setText] = useState(initial?.text ?? "");
   const [keepImage, setKeepImage] = useState(!!initial?.image);
   const [poll, setPoll] = useState<{ question: string; options: string[] } | null>(initial?.poll ? { ...initial.poll, options: [...initial.poll.options] } : null);
@@ -345,8 +351,15 @@ function Composer({ initial, onDone, onCancel }: { initial?: Announcement; onDon
       await commit(TOKEN, `${initial ? "Edit" : "Post"} the announcement “${a.title.slice(0, 60)}”`, changes);
       onDone({ ...a, files: attached.map(({ path, name, kind, url }) => ({ path, name, kind, url })) as Attachment[] });
       if (initial) return;
-      setTitle(""); setText(""); setFiles([]); setPoll(null);
-      setMsg({ ok: true, text: "Posted. Everyone sees it in about a minute." });
+      let mailed = "";
+      if (mailIt && mailSb) {
+        try {
+          const r = await emailAnnouncement(mailSb, a.title, a.text, `${location.origin}${location.pathname}#/announcements`);
+          mailed = ` Emailed to ${r.sent ?? 0} member${r.sent === 1 ? "" : "s"}.`;
+        } catch (err) { mailed = ` The email didn't send: ${(err as Error).message}`; }
+      }
+      setTitle(""); setText(""); setFiles([]); setPoll(null); setMailIt(false);
+      setMsg({ ok: true, text: "Posted. Everyone sees it in about a minute." + mailed });
     } catch (err) {
       setMsg({ ok: false, text: err instanceof GitHubError ? err.message : "Couldn't post it. Try again." });
     } finally {
@@ -403,6 +416,9 @@ function Composer({ initial, onDone, onCancel }: { initial?: Announcement; onDon
           Upload File
           <input type="file" multiple accept={ACCEPT} hidden aria-label="Upload File" onChange={(e) => { void pick(e.target.files); e.target.value = ""; }} />
         </label>
+        {!initial && mailSb && (
+          <label className="vx-row vx-small"><input type="checkbox" checked={mailIt} onChange={(e) => setMailIt(e.target.checked)} />Also email it</label>
+        )}
         <button className="vx-btn vx-btn-primary" disabled={busy}>
           {busy && <span className="vx-spinner" aria-hidden="true" />}{busy ? "Saving…" : initial ? "Save changes" : "Post"}
         </button>

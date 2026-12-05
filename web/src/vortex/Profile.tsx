@@ -11,6 +11,8 @@ import { BODIES, type Look } from "../hexdrift/garage.ts";
 import { parseLook } from "../hexdrift/online.ts";
 import { formatTime } from "../hexdrift/sim/race.ts";
 import { Preview } from "../hexdrift/render/preview.ts";
+import { PersonalEmail } from "./PersonalEmail";
+import { isOwner } from "./admins";
 
 /** The member the link names: a profile ID, or an email on old links. */
 const paramOf = () => location.hash.replace(/^#\/?profile\/?/, "").split(/[/?]/)[0] ?? "";
@@ -119,6 +121,8 @@ export function ProfilePage() {
           )}
         </section>
       </div>
+
+      <PersonalEmail key={email} sb={sb} email={email} mine={email === me} owner={isOwner(me)} />
 
       <section>
         <h2>Maps {email === me ? "you've" : "they've"} made</h2>
