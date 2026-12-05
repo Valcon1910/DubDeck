@@ -87,6 +87,11 @@ Deno.serve(async (req) => {
       const personal = String(body.personal ?? "").trim().toLowerCase();
       if (!valid(personal)) return json({ error: "That doesn't look like an email address" }, 400);
       if (blocked(personal)) return json({ error: "Use a personal address: school emails can't receive mail from Vortex" }, 400);
+      // It also signs in to Vortex, so it can't belong to another member.
+      const enc = encodeURIComponent(personal);
+      const taken = await call(`/rest/v1/personal_emails?select=email&verified=eq.true&personal=eq.${enc}&email=neq.${who}`);
+      const member = await call(`/rest/v1/profiles?select=email&email=eq.${enc}&email=neq.${who}`);
+      if (taken.data?.length || member.data?.length) return json({ error: "That email is already linked to another Vortex account" }, 409);
       // At most 5 codes an hour per member.
       const now = Date.now(), sends = (row?.sends ?? []).filter((t) => now - t < 3600_000);
       if (sends.length >= 5) return json({ error: "Too many codes sent. Try again in an hour" }, 429);
