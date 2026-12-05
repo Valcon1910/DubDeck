@@ -3,6 +3,7 @@
 // site owner sees the linked address on everyone's profile.
 import { useCallback, useEffect, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { useChat } from "./chat/store";
 
 interface Row { personal: string; verified: boolean; notify: boolean; pending: string }
 
@@ -106,4 +107,11 @@ export function PersonalEmail({ sb, email, mine, owner }: { sb: SupabaseClient; 
       {msg && <p className={`vx-alert ${msg.ok ? "" : "vx-alert-error"}`} role={msg.ok ? "status" : "alert"}>{msg.text}</p>}
     </section>
   );
+}
+
+/** The same card inside Settings, for the signed-in member. */
+export function PersonalEmailSetting() {
+  const chat = useChat();
+  if (chat?.status !== "ready" || !chat.me || !chat.sb) return null;
+  return <PersonalEmail sb={chat.sb} email={chat.me} mine owner={false} />;
 }

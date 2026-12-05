@@ -1084,3 +1084,5 @@ html[data-gaming="on"] img, html[data-gaming="on"] a { -webkit-user-drag: none; 
 .vx-personal-email input[type="email"], .vx-personal-email input[inputmode="numeric"] { flex: 1; min-width: 0; }
 .vx-personal-email .vx-row { flex-wrap: wrap; }
 .vx-verified { color: var(--ok, #1d8a5a); font-size: 13px; font-weight: 600; margin-left: 6px; }
+.vx-set-group .vx-personal-email { padding: 12px; margin-top: 8px; }
+.vx-set-group .vx-personal-email h2 { font-size: 15px; margin: 0; }
