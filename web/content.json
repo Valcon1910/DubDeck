@@ -86,6 +86,14 @@
     "subtitle": "News and updates from Vortex.",
     "items": [
       {
+        "id": "19bf033d-6f46-4fc1-b7d1-9f00ab335b8d",
+        "title": "Hexdrift physics update and new map!",
+        "text": "- New physics which allows for loops and wall rides. Terrain now is traversable properly. Water now kills you. \n- More shortcuts to maps and new collisions\n- Old maps now have their own section\n- Interstellar is much harder\n- New expert map: Jungle Vertigo",
+        "image": "",
+        "date": "2026-12-06T15:59:15.997Z",
+        "files": []
+      },
+      {
         "id": "c1d46e8c-70ee-41b2-aa1b-a006f27b4483",
         "title": "Chat and Hexdrift!",
         "text": "- New chat where you can talk to vortex members\n- New internal game called Hexdrift which is in beta 3/10 finished.",
