@@ -212,3 +212,12 @@ class Settings(Strict):
 class SettingsUpdate(Strict):
     settings: Settings
     baseUpdatedAt: float | None = None
+
+
+class VxJob(Strict):
+    """One download from the Vortex site."""
+    url: str = Field(max_length=2048)
+    title: str | None = Field(default=None, max_length=500)
+    kind: Literal["video", "audio"] = "video"
+    quality: Quality = "best"
+    audioFormat: AudioFormat = "mp3"
