@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { MaintenanceNotice, useMaintenance } from "./maintenance";
+import { MaintenanceNotice, useMaintenance, type Service } from "./maintenance";
 import { useContent } from "./content";
 import { combine, preloadMerger } from "./merge";
 import { Tutorial } from "./Tutorial";
@@ -84,6 +84,8 @@ export function Downloader() {
   const [tutorial, setTutorial] = useState(false);
   const [fallback, setFallback] = useState<Preset | null>(null);
   const maint = useMaintenance();
+  /** Which downloader made the last file (shown in the dropdown at the top). */
+  const [engine, setEngine] = useState<"render" | "rapidapi" | null>(null);
   // Render failed or is off: ask before using the RapidAPI backup (not recommended).
   const [rapidAsk, setRapidAsk] = useState<{ why: string; done: (ok: boolean) => void } | null>(null);
   const askRapid = (why: string) => new Promise<boolean>((done) => setRapidAsk({ why, done: (ok) => { setRapidAsk(null); done(ok); } }));
@@ -242,7 +244,7 @@ export function Downloader() {
       const a = document.createElement("a");
       a.href = url; a.rel = "noopener";
       document.body.append(a); a.click(); a.remove();
-      setReady({ label: p.label, url });
+      setReady({ label: p.label, url }); setEngine("render");
       const msg = `Ready! “${p.label}” is saving now. On iPad it goes to Files → Downloads. If nothing happened, tap “Save again”.`;
       setNotice(msg);
       setTimeout(() => setNotice((n) => (n === msg ? null : n)), 20_000);
@@ -266,7 +268,7 @@ export function Downloader() {
         const a = document.createElement("a");
         a.href = url; a.rel = "noopener";
         document.body.append(a); a.click(); a.remove();
-        setReady({ label: p.label, url });
+        setReady({ label: p.label, url }); setEngine("rapidapi");
         // The page can't see the browser's download finish, so the message
         // says it was handed over, then clears itself.
         const msg = `Ready! “${p.label}” was handed to your browser and is saving now. Safari shows the progress in its ⬇ button (“of ?” is normal). On iPad it goes to Files → Downloads. If nothing happened, tap “Save again”.`;
@@ -346,6 +348,7 @@ export function Downloader() {
         </button>
       </header>
       {maint.has("render") && maint.has("rapidapi") && <MaintenanceNotice service="render" />}
+      <EngineInfo maint={maint} engine={engine} remaining={remaining} />
       {tutorial && <Tutorial onClose={() => setTutorial(false)} />}
 
       <form className="vx-search" onSubmit={submit} inert={!!edit}>
@@ -473,5 +476,24 @@ export function Downloader() {
 
       {(c.footer || edit) && <Editable as="p" className="vx-fine" path="downloader.footer" placeholder="Footer note (optional)" />}
     </section>
+  );
+}
+
+function EngineInfo({ maint, engine, remaining }: { maint: Set<Service>; engine: "render" | "rapidapi" | null; remaining: number | null }) {
+  const renderOff = maint.has("render"), rapidOff = maint.has("rapidapi");
+  const now = renderOff && rapidOff ? "In maintenance"
+    : engine === "rapidapi" ? "RapidAPI (backup)"
+    : renderOff ? "RapidAPI (backup, asks first)"
+    : "Render (Vortex server)";
+  const dot = (off: boolean) => <span className={`vx-run-dot ${off ? "bad" : "ok"}`} aria-hidden="true" />;
+  return (
+    <details className="vx-card vx-engine">
+      <summary>Downloading with: <strong>{now}</strong></summary>
+      <ul className="vx-engine-list">
+        <li>{dot(renderOff)}<span><strong>Render</strong> — Vortex's own download server. No daily limit. {renderOff ? "In maintenance." : "Used first."}</span></li>
+        <li>{dot(rapidOff)}<span><strong>RapidAPI</strong> — backup only, after you agree to it. Small shared limit, not recommended. {rapidOff ? "In maintenance." : ""}</span></li>
+        <li><span className="vx-muted vx-small">Searching and listing a video's qualities use RapidAPI lookups{remaining !== null ? ` (${remaining} left this month)` : ""}.</span></li>
+      </ul>
+    </details>
   );
 }

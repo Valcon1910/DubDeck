@@ -20,9 +20,28 @@ const sub = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; 
 const get = () => off;
 export function useMaintenance(): Set<Service> { return useSyncExternalStore(sub, get, get); }
 
+// ── RapidAPI quota, as reported by the API's own headers ───────────────────
+export type RapidApi = "lookup" | "download";
+export interface Usage { api: RapidApi; remaining: number; quota: number | null; updated_at: string }
+let client: SupabaseClient | null = null;
+const lastSent = new Map<RapidApi, number>();
+/** Call with any RapidAPI response: shares the quota left with the Admin page. */
+export function noteRapid(api: RapidApi, res: Response) {
+  const left = Number(res.headers.get("x-ratelimit-requests-remaining") ?? NaN);
+  const quota = Number(res.headers.get("x-ratelimit-requests-limit") ?? NaN);
+  if (!client || !Number.isFinite(left) || lastSent.get(api) === left) return;
+  lastSent.set(api, left);
+  void client.rpc("report_rapid_usage", { p_api: api, p_remaining: left, p_quota: Number.isFinite(quota) ? quota : null });
+}
+export async function rapidUsage(sb: SupabaseClient): Promise<Usage[]> {
+  const { data } = await sb.from("rapid_usage").select("*");
+  return (data ?? []) as Usage[];
+}
+
 /** Keeps the switches live while the site's Supabase connection is up. */
 export function useMaintenanceSync(sb: SupabaseClient | null) {
   useEffect(() => {
+    client = sb;
     if (!sb) return;
     const load = async () => {
       const { data } = await sb.from("maintenance").select("service, off");

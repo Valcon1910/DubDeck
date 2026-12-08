@@ -1096,3 +1096,6 @@ html[data-gaming="on"] img, html[data-gaming="on"] a { -webkit-user-drag: none; 
 .vx-maint-row span { display: flex; flex-direction: column; }
 .vx-hx-maint { max-width: 32rem; margin: 3rem auto; padding: 1.2rem; border-radius: 14px; background: rgba(0,0,0,.45); color: #fff; }
 .vx-hx-maint .vx-muted { color: rgba(255,255,255,.75); }
+.vx-engine summary { cursor: pointer; }
+.vx-engine-list { list-style: none; margin: 0.6rem 0 0; padding: 0; display: grid; gap: 0.45rem; }
+.vx-engine-list li { display: flex; gap: 0.55rem; align-items: baseline; }
