@@ -8,7 +8,8 @@ import { GamesPage, HomePage, NotFound, SignedOut } from "./pages";
 import { AnnouncementsPage } from "./Announcements";
 import { CHAT_ON, ChatProvider, UnreadBadge, useChat } from "./chat/store";
 import { isGaming } from "../hexdrift/gaming";
-import { setPartyClient, useParty } from "../hexdrift/partyhub";
+import { leaveParty, setPartyClient, useParty } from "../hexdrift/partyhub";
+import { MaintenanceNotice, useMaintenance, useMaintenanceSync } from "./maintenance";
 import "@fontsource-variable/space-grotesk";
 import "./vortex.css";
 
@@ -58,6 +59,11 @@ function Shell({ email, prefs, setPrefs, gravatar }: { email: string | null; pre
   const party = useParty();
   const chatSb = chat?.status === "ready" ? chat.sb : null;
   useEffect(() => { setPartyClient(chatSb); }, [chatSb]);
+  useMaintenanceSync(chatSb);
+  const maint = useMaintenance();
+  const ownerHere = isOwner(email ?? "");
+  // Multiplayer in maintenance: close any party you were in.
+  useEffect(() => { if (maint.has("multiplayer") && !ownerHere) leaveParty(); }, [maint, ownerHere]);
   useApplyAppearance(prefs);
   const [menu, setMenu] = useState(false);
   const [settings, setSettings] = useState(false);
@@ -202,7 +208,8 @@ function Shell({ email, prefs, setPrefs, gravatar }: { email: string | null; pre
             {route === "games" && <GamesPage />}
             {route === "downloader" && <Downloader />}
             {route === "announcements" && <AnnouncementsPage editor={isOwner(email ?? "")} />}
-            {route === "chat" && (
+            {route === "chat" && maint.has("chat") && !ownerHere && <MaintenanceNotice service="chat" />}
+            {route === "chat" && (!maint.has("chat") || ownerHere) && (
               <Suspense fallback={<div className="vx-card vx-skeleton" aria-hidden="true" />}><ChatPage /></Suspense>
             )}
             {route === "profile" && (
@@ -219,7 +226,7 @@ function Shell({ email, prefs, setPrefs, gravatar }: { email: string | null; pre
         {route === "hexdrift" && (
           <Suspense fallback={<div className="vx-game-loading" role="status">Loading Hexdrift…</div>}><Hexdrift /></Suspense>
         )}
-        {party && <Suspense fallback={null}><PartyDock /></Suspense>}
+        {party && !(maint.has("multiplayer") && !ownerHere) && <Suspense fallback={null}><PartyDock /></Suspense>}
         {settings && <Settings prefs={prefs} update={setPrefs} email={email} gravatar={gravatar} siteAccent={content.site.accent} onClose={() => setSettings(false)} />}
       </div>
     </ContentContext.Provider>

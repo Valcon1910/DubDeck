@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { AccessList, protect, type Access, type Roles } from "./AccessList";
-import { useVisitorEmail } from "./admins";
+import { isOwner, useVisitorEmail } from "./admins";
+import { useChat } from "./chat/store";
+import { SERVICES, setService, useMaintenance, type Service } from "./maintenance";
 import { ACCESS_PATH, ACCESS_TEST_PATH, ACTIONS, commit, GitHubError, readJson, recentRuns, runLabel, runAction, ROLES_PATH, type FileChange, type Run } from "./github";
 
 const TOKEN = ""; // added by the site's /gh route
 
 // The Admin page: start the two publish actions and choose who can open the sites.
 export function Manage() {
+  const [tab, setTab] = useState<"publish" | "maintenance">("publish");
   return (
     <section className="vx-page vx-narrow">
       <header className="vx-page-head">
@@ -14,8 +17,11 @@ export function Manage() {
         <h1>Admin</h1>
         <p className="vx-muted">Publish changes and choose who can open the sites.</p>
       </header>
-      <Actions />
-      <AccessCard />
+      <nav className="vx-tabs" role="tablist">
+        <button role="tab" aria-selected={tab === "publish"} onClick={() => setTab("publish")}>Publish & access</button>
+        <button role="tab" aria-selected={tab === "maintenance"} onClick={() => setTab("maintenance")}>Maintenance</button>
+      </nav>
+      {tab === "publish" ? <><Actions /><AccessCard /></> : <MaintenanceCard />}
     </section>
   );
 }
@@ -139,6 +145,43 @@ function AccessCard() {
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+function MaintenanceCard() {
+  const chat = useChat();
+  const me = useVisitorEmail() ?? "";
+  const off = useMaintenance();
+  const [busy, setBusy] = useState<Service | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const owner = isOwner(me);
+  async function flip(s: Service, on: boolean) {
+    if (!chat?.sb) return;
+    setBusy(s); setErr(null);
+    try { await setService(chat.sb, s, !on); } catch { setErr("Couldn't save. Try again."); } finally { setBusy(null); }
+  }
+  return (
+    <div className="vx-card vx-stack">
+      <h2 className="vx-card-title">Maintenance</h2>
+      <p className="vx-muted vx-small">Turn a service off and everyone who tries to use it sees that it's in maintenance and will be back later. Changes apply right away.</p>
+      {!chat?.sb ? <p className="vx-alert vx-alert-error">Needs the chat connection (Supabase). It isn't connected right now.</p>
+        : !owner ? <p className="vx-muted vx-small">Only the owner can change these.</p> : null}
+      <div>
+        {SERVICES.map(([k, label, about]) => {
+          const on = !off.has(k);
+          return (
+            <div key={k} className="vx-maint-row">
+              <span><strong>{label}</strong><em className="vx-muted vx-small">{on ? about : "In maintenance"}</em></span>
+              <label className="vx-switch" title={on ? "On" : "In maintenance"}>
+                <input type="checkbox" checked={on} disabled={!chat?.sb || !owner || busy === k} onChange={(e) => void flip(k, e.target.checked)} aria-label={label} />
+                <span />
+              </label>
+            </div>
+          );
+        })}
+      </div>
+      {err && <p className="vx-alert vx-alert-error" role="alert">{err}</p>}
     </div>
   );
 }
