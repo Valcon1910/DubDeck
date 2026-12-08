@@ -132,6 +132,16 @@ jobs:
           rm -f /tmp/l.json
           echo "Sign-in bridge works."
 
+      - name: Smoke test (downloader + multiplayer)
+        continue-on-error: true
+        env:
+          DUBDECK_BACKEND_KEY: ${{ secrets.DUBDECK_BACKEND_KEY }}
+          DUBDECK_API_HOST: ${{ vars.DUBDECK_API_HOST }}
+        run: |
+          npm i --no-save --prefix /tmp/pw playwright@1.49.1 >/dev/null 2>&1
+          npx --prefix /tmp/pw playwright install chromium >/dev/null 2>&1
+          node scripts/smoke-test.mjs
+
       - name: Republish the test site with Chat on
         env:
           GH_TOKEN: ${{ github.token }}
