@@ -69,7 +69,8 @@ function herenow(apiHost: string | null, isBuild: boolean, chatRef: string | nul
 export default defineConfig(({ command, mode }) => {
   const env = { ...loadEnv(mode, process.cwd(), ["DUBDECK_", "RAPIDAPI_"]), ...process.env };
   const isBuild = command === "build";
-  const apiHost = (env.DUBDECK_API_HOST || "").trim().toLowerCase() || null;
+  // Accept a pasted address too ("https://host/" → "host").
+  const apiHost = (env.DUBDECK_API_HOST || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "") || null;
   if (apiHost && !HOST_RE.test(apiHost)) {
     throw new Error(`DUBDECK_API_HOST must be a bare hostname like api.example.com, got "${apiHost}"`);
   }
