@@ -46,7 +46,7 @@ async function downloader() {
       job = await (await fetch(`https://${host}/api/vx/jobs/${id}`, { headers: h })).json().catch(() => null);
       if (job && ["completed", "failed", "canceled"].includes(job.status)) break;
     }
-    if (job?.status !== "completed" || !job.link) { bad(`Downloader: ${label}`, `${job?.status ?? "no answer"}${job?.error ? `: ${job.error.code ?? ""} ${String(job.error.message ?? "").slice(0, 160)}` : ""}`); continue; }
+    if (job?.status !== "completed" || !job.link) { bad(`Downloader: ${label}`, `${job?.status ?? "no answer"}${job?.error ? `: ${job.error.code ?? ""} ${String(job.error.message ?? "").slice(0, 160)} | ${String(job.error.detail ?? "").replace(/https?:\/\/\S+/g, "<link>").replace(/\b\d{1,3}(\.\d{1,3}){3}\b|[0-9a-f]{0,4}(:[0-9a-f]{0,4}){3,7}/gi, "<ip>").slice(0, 300)}` : ""}`); continue; }
     const file = await fetch(job.link, { headers: { Range: "bytes=0-1023" } });
     const size = Number(file.headers.get("content-range")?.split("/")[1] ?? file.headers.get("content-length") ?? 0);
     if (file.status === 200 || file.status === 206) ok(`Downloader: ${label}`, `file ready, ${(size / 1e6).toFixed(2)} MB`);
