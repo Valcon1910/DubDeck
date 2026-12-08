@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { MaintenanceNotice, useMaintenance } from "./maintenance";
 import { useContent } from "./content";
 import { combine, preloadMerger } from "./merge";
 import { Tutorial } from "./Tutorial";
@@ -82,6 +83,18 @@ export function Downloader() {
   const abort = useRef<AbortController | null>(null);
   const [tutorial, setTutorial] = useState(false);
   const [fallback, setFallback] = useState<Preset | null>(null);
+  const maint = useMaintenance();
+  // Render failed or is off: ask before using the RapidAPI backup (not recommended).
+  const [rapidAsk, setRapidAsk] = useState<{ why: string; done: (ok: boolean) => void } | null>(null);
+  const askRapid = (why: string) => new Promise<boolean>((done) => setRapidAsk({ why, done: (ok) => { setRapidAsk(null); done(ok); } }));
+  /** Whether to use the RapidAPI backup after Render didn't work (or is off). */
+  async function askBackup(renderOff: boolean): Promise<boolean> {
+    if (maint.has("rapidapi")) {
+      setError(renderOff ? "The downloaders are in maintenance. They'll be available again later." : "The download server didn't work, and the backup downloader is in maintenance. Try again later.");
+      return false;
+    }
+    return askRapid(renderOff ? "Vortex's download server is in maintenance." : "Vortex's download server couldn't download this.");
+  }
   const [ready, setReady] = useState<{ label: string; url: string } | null>(null);
   const [selecting, setSelecting] = useState(false);
   const [chosen, setChosen] = useState<VideoItem[]>([]);
@@ -98,6 +111,7 @@ export function Downloader() {
     setError(null); setNotice(null);
     const list = [...chosen];
     const failed: string[] = [];
+    let backup: boolean | null = null; // asked once per batch
     for (let i = 0; i < list.length; i++) {
       const v = list[i];
       setBatch({ n: i + 1, of: list.length, title: v.title, progress: 0 });
@@ -106,8 +120,12 @@ export function Downloader() {
         const { info } = await fetchInfo(v.id);
         const ps = buildPresets(info);
         const p = ps.find((x) => x.key === (batchKind === "audio" ? "amp3" : batchKind === "360" ? "s360" : "s1080"))!;
-        const url = await serverDownload(info.id, info.title, p, (_s, x) => prog(x))
-          .catch(() => prepareServer(info.id, p.server!, (x) => prog(x)));
+        const url = await (maint.has("render") ? Promise.reject(new Error("maintenance")) : serverDownload(info.id, info.title, p, (_s, x) => prog(x)))
+          .catch(async () => {
+            if (backup === null) backup = await askBackup(maint.has("render"));
+            if (!backup) throw new Error("no backup");
+            return prepareServer(info.id, p.server!, (x) => prog(x));
+          });
         const a = document.createElement("a");
         a.href = url; a.rel = "noopener";
         document.body.append(a); a.click(); a.remove();
@@ -216,8 +234,10 @@ export function Downloader() {
     setNotice(null); setError(null); setFallback(null); setReady(null);
     const name = safeFilename(info.title, p.ext);
     // 1. Vortex's own download server (no daily limit).
-    setSaving({ key: p.key, progress: null, stage: "Preparing" });
+    const renderOff = maint.has("render");
+    if (!renderOff) setSaving({ key: p.key, progress: null, stage: "Preparing" });
     try {
+      if (renderOff) throw new Error("maintenance");
       const url = await serverDownload(info.id, info.title, p, (stage, progress) => setSaving({ key: p.key, progress, stage }));
       const a = document.createElement("a");
       a.href = url; a.rel = "noopener";
@@ -229,8 +249,12 @@ export function Downloader() {
       setSaving(null);
       return;
     } catch {
-      // 2. Fall back to the RapidAPI path below.
+      // 2. The RapidAPI backup below, only if they say yes.
       setSaving(null);
+      if (!(await askBackup(renderOff))) {
+        setError((e) => e ?? "The download didn't work. Try again later, or pick another quality.");
+        return;
+      }
     }
     if (p.server) {
       setSaving({ key: p.key, progress: 0, stage: "Preparing" });
@@ -301,6 +325,18 @@ export function Downloader() {
 
   return (
     <section className="vx-page">
+      {rapidAsk && (
+        <div className="tut-backdrop" onClick={(e) => { if (e.target === e.currentTarget) rapidAsk.done(false); }}>
+          <div className="tut vx-dialog" role="alertdialog" aria-modal="true" aria-labelledby="rapid-title">
+            <div className="tut-head"><h2 id="rapid-title">Use the backup downloader?</h2></div>
+            <p>{rapidAsk.why} You can switch to the RapidAPI backup instead, but it's <strong>not recommended</strong>: it has a small daily limit shared by everyone and can be slower.</p>
+            <div className="vx-action-row">
+              <button type="button" className="vx-btn vx-btn-ghost" onClick={() => rapidAsk.done(false)} autoFocus>Cancel</button>
+              <button type="button" className="vx-btn vx-btn-primary" onClick={() => rapidAsk.done(true)}>Use RapidAPI anyway</button>
+            </div>
+          </div>
+        </div>
+      )}
       <header className="vx-page-head">
         <p className="vx-eyebrow">Utilities</p>
         <Editable as="h1" path="downloader.title" placeholder="Page title" />
@@ -309,6 +345,7 @@ export function Downloader() {
           How to save to Files
         </button>
       </header>
+      {maint.has("render") && maint.has("rapidapi") && <MaintenanceNotice service="render" />}
       {tutorial && <Tutorial onClose={() => setTutorial(false)} />}
 
       <form className="vx-search" onSubmit={submit} inert={!!edit}>

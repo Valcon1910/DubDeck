@@ -1,6 +1,8 @@
 // Hexdrift: a fast time-trial racer built into Vortex. This file is the menu,
 // the HUD, the finish screen and Gaming Mode; the game itself is in game.ts.
 // Loaded only when someone opens it, so it adds nothing to the rest of the site.
+import { MaintenanceNotice, useMaintenance } from "../vortex/maintenance";
+import { isOwner } from "../vortex/admins";
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ALL_MAPS, DIFFICULTIES, DIFFICULTY_NOTES, LEGACY_NOTE, MAPS, BIOMES, medalFor, ratingOf, type MapDef, type Medal } from "./maps.ts";
 import type { PartyRun } from "./party.tsx";
@@ -137,6 +139,7 @@ export function Hexdrift() {
   // Tests run two pages against a stand-in for the live channel (development only).
   const fake = import.meta.env.DEV ? (window as { __hxParty?: { sb: SupabaseClient; me: string } }).__hxParty : undefined;
   const partySb = sb ?? fake?.sb ?? null, partyMe = sb ? me : fake?.me ?? me;
+  const mpOff = useMaintenance().has("multiplayer") && !isOwner(me);
   const [toast, setToast] = useState("");
   const [rev, setRev] = useState(0);
   const sync = useCallback(async () => {
@@ -194,6 +197,7 @@ export function Hexdrift() {
             : view.kind === "cmap" ? <CommunityMap id={view.id} sb={sb} me={me} who={(e) => nameOf(profiles, e)} offline={<NeedOnlineText />} />
             : view.kind === "crace" || view.kind === "crecords" ? <CommunityRun id={view.id} records={view.kind === "crecords"} />
             : view.kind === "test" ? <TestDrive id={view.id} />
+            : view.kind === "party" && mpOff ? <div className="hx-menu hx-page"><MaintenanceNotice service="multiplayer" className="vx-hx-maint" /><a className="hx-back" href="#/hexdrift">← Home</a></div>
             : view.kind === "party" ? (view.code && partySb
               ? <Party code={view.code} sb={partySb} me={partyMe} myName={nameOf(profiles, partyMe)} nameOf={(e) => nameOf(profiles, e)}
                   race={(map, run, key) => <Play key={key} map={map} party={run} />}
