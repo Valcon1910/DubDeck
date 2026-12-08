@@ -61,8 +61,19 @@ def base_args(cfg: Config) -> list[str]:
         "--no-colors",
     ]
     if cfg.cookies_file and Path(cfg.cookies_file).is_file():
-        args += ["--cookies", cfg.cookies_file]
+        args += ["--cookies", str(_writable_cookies(cfg.cookies_file))]
     return args
+
+
+def _writable_cookies(src: str) -> Path:
+    # yt-dlp saves cookies back when it finishes; hosted secret files
+    # (e.g. Render's /etc/secrets) are read-only, so use a private copy.
+    import shutil, tempfile
+    dst = Path(tempfile.gettempdir()) / "dubdeck-cookies.txt"
+    if not dst.exists():
+        shutil.copyfile(src, dst)
+        dst.chmod(0o600)
+    return dst
 
 
 # -- format selection -----------------------------------------------------
