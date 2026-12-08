@@ -31,5 +31,8 @@ services:
       - key: DUBDECK_DATA_DIR
         value: /data
       # The disk is wiped on restart, so read the allowlist straight from GitHub.
+      # YouTube cookies: add a Secret File named cookies.txt in Render.
+      - key: DUBDECK_COOKIES_FILE
+        value: /etc/secrets/cookies.txt
       - key: DUBDECK_ALLOWLIST_URL
         value: https://raw.githubusercontent.com/Valcon1910/DubDeck/main/config/allowed-emails.json
