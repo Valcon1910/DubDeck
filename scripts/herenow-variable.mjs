@@ -8,7 +8,9 @@
 // so it doesn't end up in logs or shell history.
 
 const API = (process.env.HERENOW_API ?? "https://here.now").replace(/\/$/, "");
-const [name, ...hosts] = process.argv.slice(2);
+const [name, ...rawHosts] = process.argv.slice(2);
+// Accept pasted addresses too ("https://host/" → "host").
+const hosts = rawHosts.map((h) => h.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "")).filter(Boolean);
 const host = hosts.join(", ");
 const key = process.env.HERENOW_API_KEY;
 const value = process.env.VALUE ?? "";
