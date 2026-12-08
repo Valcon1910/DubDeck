@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AccessList, protect, type Access, type Roles } from "./AccessList";
 import { isOwner, useVisitorEmail } from "./admins";
 import { useChat } from "./chat/store";
-import { SERVICES, setService, useMaintenance, type Service } from "./maintenance";
+import { rapidUsage, SERVICES, setService, useMaintenance, type Service, type Usage } from "./maintenance";
 import { ACCESS_PATH, ACCESS_TEST_PATH, ACTIONS, commit, GitHubError, readJson, recentRuns, runLabel, runAction, ROLES_PATH, type FileChange, type Run } from "./github";
 
 const TOKEN = ""; // added by the site's /gh route
@@ -156,6 +156,8 @@ function MaintenanceCard() {
   const [busy, setBusy] = useState<Service | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const owner = isOwner(me);
+  const [usage, setUsage] = useState<Usage[] | null>(null);
+  useEffect(() => { if (chat?.sb) void rapidUsage(chat.sb).then(setUsage); }, [chat?.sb]);
   async function flip(s: Service, on: boolean) {
     if (!chat?.sb) return;
     setBusy(s); setErr(null);
@@ -182,6 +184,18 @@ function MaintenanceCard() {
         })}
       </div>
       {err && <p className="vx-alert vx-alert-error" role="alert">{err}</p>}
+      <h3 className="vx-card-title">RapidAPI lookups</h3>
+      <p className="vx-muted vx-small">What's left on each RapidAPI plan, as last reported by RapidAPI when someone used it.</p>
+      {usage === null ? <p className="vx-muted vx-small">Loading…</p> : (["lookup", "download"] as const).map((k) => {
+        const u = usage.find((x) => x.api === k);
+        const name = k === "lookup" ? "Search and video info" : "Backup downloads";
+        return (
+          <div key={k} className="vx-maint-row">
+            <span><strong>{name}</strong><em className="vx-muted vx-small">{u ? `Updated ${new Date(u.updated_at).toLocaleString()}` : "Not used yet"}</em></span>
+            <strong>{u ? `${u.remaining.toLocaleString()}${u.quota ? ` / ${u.quota.toLocaleString()}` : ""} left` : "—"}</strong>
+          </div>
+        );
+      })}
     </div>
   );
 }

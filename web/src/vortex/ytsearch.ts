@@ -1,3 +1,4 @@
+import { noteRapid } from "./maintenance";
 import { pic } from "./pic";
 
 // Search YouTube and browse channels through the "YouTube" API on RapidAPI
@@ -99,6 +100,7 @@ async function call(path: string, params: Record<string, string>, signal?: Abort
   let res: Response;
   try {
     res = await fetch(`/ys/${path}/?${qs}`, { signal });
+    noteRapid("lookup", res);
   } catch (e) {
     if ((e as Error).name === "AbortError") throw e;
     throw new SearchError("You're offline, or Vortex can't be reached.");

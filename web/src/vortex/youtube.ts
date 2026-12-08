@@ -1,3 +1,4 @@
+import { noteRapid } from "./maintenance";
 import { pic } from "./pic";
 // YouTube downloads. The "YouTube" API (youtube138, /ys route) gives the title
 // and picture; the YouTube Info & Download API (/sn route) makes each file.
@@ -133,6 +134,7 @@ export async function fetchInfo(id: string, signal?: AbortSignal): Promise<{ inf
     if ((e as Error).name === "AbortError") throw e;
     throw new StreamError("You're offline, or Vortex can't be reached.");
   }
+  noteRapid("lookup", res);
   const left = res.headers.get("x-ratelimit-requests-remaining");
   const remaining = left !== null && left !== "" && !Number.isNaN(Number(left)) ? Number(left) : null;
   if (res.status === 429) throw new StreamError("The free quota is used up, or too many requests. Try again later.");
@@ -226,6 +228,7 @@ export function bestThumb(info: StreamInfo): string | undefined {
 export async function prepareServer(id: string, format: string, onProgress: (p: number) => void, signal?: AbortSignal): Promise<string> {
   const yt = encodeURIComponent(`https://www.youtube.com/watch?v=${id}`);
   const res = await fetch(`/sn/ajax/download.php?format=${format}&url=${yt}`, { signal });
+  noteRapid("download", res);
   if (res.status === 429) throw new StreamError("The free monthly download quota is used up. Try again later.");
   if (res.status === 401 || res.status === 403) {
     const why = (await res.text().catch(() => "")).slice(0, 200);
