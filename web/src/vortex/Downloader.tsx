@@ -5,6 +5,7 @@ import { Tutorial } from "./Tutorial";
 import { Browse } from "./Browse";
 import { watchUrl, type VideoItem } from "./ytsearch";
 import { Editable, useEdit } from "./editable";
+import { serverDownload } from "./backend";
 import {
   bestThumb, buildPresets, fetchInfo, formatBytes, formatDuration, parseVideoId, isOpaqueRedirect, resolveRedirect, prepareServer, relayUrl, safeFilename,
   StreamError, type Preset, type StreamInfo,
@@ -105,7 +106,8 @@ export function Downloader() {
         const { info } = await fetchInfo(v.id);
         const ps = buildPresets(info);
         const p = ps.find((x) => x.key === (batchKind === "audio" ? "amp3" : batchKind === "360" ? "s360" : "s1080"))!;
-        const url = await prepareServer(info.id, p.server!, (x) => prog(x));
+        const url = await serverDownload(info.id, info.title, p, (_s, x) => prog(x))
+          .catch(() => prepareServer(info.id, p.server!, (x) => prog(x)));
         const a = document.createElement("a");
         a.href = url; a.rel = "noopener";
         document.body.append(a); a.click(); a.remove();
@@ -213,6 +215,23 @@ export function Downloader() {
     if (!info || saving) return;
     setNotice(null); setError(null); setFallback(null); setReady(null);
     const name = safeFilename(info.title, p.ext);
+    // 1. Vortex's own download server (no daily limit).
+    setSaving({ key: p.key, progress: null, stage: "Preparing" });
+    try {
+      const url = await serverDownload(info.id, info.title, p, (stage, progress) => setSaving({ key: p.key, progress, stage }));
+      const a = document.createElement("a");
+      a.href = url; a.rel = "noopener";
+      document.body.append(a); a.click(); a.remove();
+      setReady({ label: p.label, url });
+      const msg = `Ready! “${p.label}” is saving now. On iPad it goes to Files → Downloads. If nothing happened, tap “Save again”.`;
+      setNotice(msg);
+      setTimeout(() => setNotice((n) => (n === msg ? null : n)), 20_000);
+      setSaving(null);
+      return;
+    } catch {
+      // 2. Fall back to the RapidAPI path below.
+      setSaving(null);
+    }
     if (p.server) {
       setSaving({ key: p.key, progress: 0, stage: "Preparing" });
       try {

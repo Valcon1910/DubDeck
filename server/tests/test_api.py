@@ -171,3 +171,13 @@ def test_forged_session_rejected(client, session):
 def test_sign_out_everywhere(client, session):
     assert client.post("/api/auth/logout", json={"everywhere": True}, headers=session).status_code == 200
     assert client.get("/api/auth/me", headers=session).status_code == 401
+
+
+def test_vortex_job_routes_need_only_the_key(client):
+    # No session: the key alone (added by the Vortex site's proxy) is enough.
+    from tests.conftest import KEY
+    assert client.get("/api/vx/jobs/nope").status_code == 401
+    r = client.get("/api/vx/jobs/nope", headers={"X-DubDeck-Key": KEY})
+    assert r.status_code == 404
+    r = client.post("/api/vx/jobs", json={"url": "notaurl"}, headers={"X-DubDeck-Key": KEY})
+    assert r.status_code in (400, 422)

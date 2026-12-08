@@ -25,7 +25,7 @@ from .jobs import JobManager
 from .library import CONTENT_TYPES, Library
 from .mailcode import CodeError, MailCodes
 from .models import (BulkDelete, CreateJobs, DevLogin, EmailStart, PasscodeLogin, EmailVerify, GoogleLogin, LinkRequest, Logout,
-                     PreviewRequest, Rename, SettingsUpdate)
+                     PreviewRequest, Rename, SettingsUpdate, VxJob, DownloadOptions, JobItem)
 from .ratelimit import LIMITS, RateLimiter
 from .settings_store import SettingsConflict, SettingsStore
 from .signing import SignatureError, Signer
@@ -113,7 +113,7 @@ def create_app(cfg: Config | None = None) -> FastAPI:
             return "auth"
         if path == "/api/preview":
             return "preview"
-        if path == "/api/jobs" and method == "POST":
+        if path in ("/api/jobs", "/api/vx/jobs") and method == "POST":
             return "jobs_create"
         if path.startswith("/api/system/update"):
             return "system"
@@ -311,6 +311,28 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         if not s.jobs.remove(job_id):
             raise api_error(409, "bad_state", "Only finished jobs can be removed from history.")
         return {"ok": True}
+
+    # -- Vortex: one download at a time ---------------------------------
+    # The Vortex site's here.now gate has already signed the visitor in, and
+    # only the site's proxy holds the key the middleware checks, so these two
+    # routes need no DubDeck session.
+    @app.post("/api/vx/jobs")
+    async def vx_create(body: VxJob) -> dict[str, Any]:
+        url = clean_url(body.url)
+        opts = DownloadOptions(kind=body.kind, quality=body.quality, audioFormat=body.audioFormat)
+        job = s.jobs.create([JobItem(url=url, title=body.title)], [url], opts)[0]
+        return {"id": job["id"]}
+
+    @app.get("/api/vx/jobs/{job_id}")
+    async def vx_job(job_id: str) -> dict[str, Any]:
+        job = s.jobs.get(job_id)
+        if not job:
+            raise api_error(404, "not_found", "That download doesn't exist.")
+        out = {k: job[k] for k in ("status", "phase", "progress", "downloaded", "total", "eta", "error")}
+        if job["status"] == "completed" and job["fileId"]:
+            link = s.library.link(job["fileId"], "attachment")
+            out["link"] = link["url"] if link else None
+        return out
 
     # -- events (SSE) ---------------------------------------------------
     @app.get("/api/events")
