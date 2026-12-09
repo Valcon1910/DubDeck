@@ -39,11 +39,14 @@ async function downloader() {
     const made = await fetch(`https://${host}/api/vx/jobs`, { method: "POST", headers: h, body: JSON.stringify({ url: "https://www.youtube.com/watch?v=jNQXAC9IVRw", title: "smoke test", ...body }) });
     const id = (await made.json().catch(() => ({}))).id;
     if (!id) { bad(`Downloader: ${label}`, `create failed (HTTP ${made.status})`); continue; }
-    let job = null;
+    let job = null, lastStep = "";
     const end = Date.now() + 6 * 60_000;
     while (Date.now() < end) {
       await sleep(3000);
-      job = await (await fetch(`https://${host}/api/vx/jobs/${id}`, { headers: h })).json().catch(() => null);
+      const r = await fetch(`https://${host}/api/vx/jobs/${id}`, { headers: h }).catch(() => null);
+      job = r ? await r.json().catch(() => null) : null;
+      const step = `${r?.status ?? "no reply"} ${job?.status ?? ""}/${job?.phase ?? ""} ${job?.progress != null ? Math.round(job.progress * 100) + "%" : ""}`;
+      if (step !== lastStep) { console.log(`   · ${label} after ${Math.round((Date.now() - (end - 6 * 60_000)) / 1000)} s: HTTP ${step}`); lastStep = step; }
       if (job && ["completed", "failed", "canceled"].includes(job.status)) break;
     }
     if (job?.status !== "completed" || !job.link) { bad(`Downloader: ${label}`, `${job?.status ?? "no answer"}${job?.error ? `: ${job.error.code ?? ""} ${String(job.error.message ?? "").slice(0, 160)} | ${String(job.error.detail ?? "").replace(/https?:\/\/\S+/g, "<link>").replace(/\b\d{1,3}(\.\d{1,3}){3}\b|[0-9a-f]{0,4}(:[0-9a-f]{0,4}){3,7}/gi, "<ip>").slice(0, 300)}` : ""}`); continue; }
