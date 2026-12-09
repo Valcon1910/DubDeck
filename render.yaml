@@ -34,5 +34,14 @@ services:
       # YouTube cookies: add a Secret File named cookies.txt in Render.
       - key: DUBDECK_COOKIES_FILE
         value: /etc/secrets/cookies.txt
+      # Cloudflare R2, for download links that last 7 days (set these in Render).
+      - key: R2_ACCOUNT_ID
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_BUCKET
+        value: vortex-downloads
       - key: DUBDECK_ALLOWLIST_URL
         value: https://raw.githubusercontent.com/Valcon1910/DubDeck/main/config/allowed-emails.json

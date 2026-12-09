@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import mimetypes
 import hashlib
 import hmac
 import logging
@@ -15,6 +16,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from .r2 import R2
 from . import ytdlp
 from .allowlist import Allowlist
 from .auth import Auth, User, api_error
@@ -50,6 +52,9 @@ class Services:
         self.jobs = JobManager(cfg, self.db, self.bus, self.library, self.settings)
         self.limiter = RateLimiter()
         self.mailcodes = MailCodes(cfg, self.db)
+        self.r2 = R2()
+        # Vortex jobs copied to R2: job id → {"state": uploading|done|skipped, ...}.
+        self.vx_saved: dict[str, dict[str, Any]] = {}
 
 
 async def _cleanup_loop(s: Services) -> None:
@@ -75,6 +80,7 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await s.jobs.start()
+        asyncio.get_running_loop().run_in_executor(None, s.r2.setup)
         cleanup = asyncio.create_task(_cleanup_loop(s))
         yield
         cleanup.cancel()
@@ -330,8 +336,36 @@ def create_app(cfg: Config | None = None) -> FastAPI:
             raise api_error(404, "not_found", "That download doesn't exist.")
         out = {k: job[k] for k in ("status", "phase", "progress", "downloaded", "total", "eta", "error")}
         if job["status"] == "completed" and job["fileId"]:
+            row = s.library.get(job["fileId"])
+            saved = s.vx_saved.get(job_id)
+            if saved is None and row and s.r2.on:
+                size = int(row.get("size") or 0)
+                if await asyncio.to_thread(s.r2.fits, size):
+                    saved = s.vx_saved[job_id] = {"state": "uploading"}
+
+                    async def upload() -> None:
+                        try:
+                            name = f"{row['name']}.{row['ext']}"
+                            ctype = mimetypes.guess_type(name)[0] or "application/octet-stream"
+                            link = await asyncio.to_thread(s.r2.put, s.library.media_path(row),
+                                                           f"{job_id}/{row['id']}.{row['ext']}", name, ctype, size)
+                            s.vx_saved[job_id] = {"state": "done", **link}
+                        except Exception:  # noqa: BLE001
+                            log.exception("R2 upload failed")
+                            s.vx_saved[job_id] = {"state": "skipped"}
+                    asyncio.create_task(upload())
+                else:
+                    saved = s.vx_saved[job_id] = {"state": "skipped"}
+            if saved and saved["state"] == "uploading":
+                out.update(status="running", phase="saving", progress=1.0)
+                return out
+            if saved and saved["state"] == "done":
+                out.update(link=saved["url"], expiresAt=saved["expiresAt"], kept=True)
+                return out
             link = s.library.link(job["fileId"], "attachment")
             out["link"] = link["url"] if link else None
+            out["expiresAt"] = link["expiresAt"] if link else None
+            out["kept"] = False
         return out
 
     # -- events (SSE) ---------------------------------------------------

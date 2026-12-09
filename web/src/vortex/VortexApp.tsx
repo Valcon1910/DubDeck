@@ -9,6 +9,8 @@ import { AnnouncementsPage } from "./Announcements";
 import { CHAT_ON, ChatProvider, UnreadBadge, useChat } from "./chat/store";
 import { isGaming } from "../hexdrift/gaming";
 import { leaveParty, setPartyClient, useParty } from "../hexdrift/partyhub";
+import { DownloadDock } from "./DownloadDock";
+import { NotificationBell } from "./Notifications";
 import { MaintenanceNotice, useMaintenance, useMaintenanceSync } from "./maintenance";
 import "@fontsource-variable/space-grotesk";
 import "./vortex.css";
@@ -181,6 +183,7 @@ function Shell({ email, prefs, setPrefs, gravatar }: { email: string | null; pre
                 )}
               </nav>
             )}
+            <NotificationBell />
             <div className="vx-account">
               <button type="button" className="vx-user" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((m) => !m)}>
                 <span className="vx-user-name">{name}</span>
@@ -226,6 +229,7 @@ function Shell({ email, prefs, setPrefs, gravatar }: { email: string | null; pre
         {route === "hexdrift" && (
           <Suspense fallback={<div className="vx-game-loading" role="status">Loading Hexdrift…</div>}><Hexdrift /></Suspense>
         )}
+        <DownloadDock />
         {party && !(maint.has("multiplayer") && !ownerHere) && <Suspense fallback={null}><PartyDock /></Suspense>}
         {settings && <Settings prefs={prefs} update={setPrefs} email={email} gravatar={gravatar} siteAccent={content.site.accent} onClose={() => setSettings(false)} />}
       </div>

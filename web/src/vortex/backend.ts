@@ -16,8 +16,9 @@ async function api<T>(path: string, init?: RequestInit): Promise<{ status: numbe
 }
 
 let awake = 0;
+export const markAwake = () => { awake = Date.now(); };
 /** Waits (up to ~75 s) until the server answers. False if it never does. */
-async function wake(signal: AbortSignal | undefined, onStage: (s: ServerStage) => void): Promise<boolean> {
+export async function wake(signal: AbortSignal | undefined, onStage: (s: ServerStage) => void): Promise<boolean> {
   if (Date.now() - awake < 5 * 60_000) return true;
   const end = Date.now() + 75_000;
   let first = true;
@@ -42,7 +43,25 @@ function request(p: Preset) {
   return { kind: "video", quality: quality ? String(quality) : "best" };
 }
 
-interface Job { status: string; phase: string; progress: number; link?: string | null; error?: { message: string } | null }
+export interface Job { status: string; phase: string; progress: number; link?: string | null; expiresAt?: number | null; kept?: boolean; error?: { message: string } | null }
+
+/** Starts a job on the server; resolves to its id. */
+export async function startJob(videoId: string, title: string, p: Preset): Promise<string> {
+  const made = await api<{ id?: string }>("jobs", {
+    method: "POST",
+    body: JSON.stringify({ url: `https://www.youtube.com/watch?v=${videoId}`, title: title.slice(0, 500), ...request(p) }),
+  });
+  if (!made.data?.id) throw new Error(`The download server refused it (HTTP ${made.status})`);
+  return made.data.id;
+}
+
+/** One look at a job. null: the server forgot it (it restarted). */
+export async function jobStatus(id: string): Promise<Job | null> {
+  const j = await api<Job>(`jobs/${id}`);
+  if (j.status === 404) return null;
+  if (!j.data) throw new Error(`HTTP ${j.status}`);
+  return j.data;
+}
 
 /**
  * Makes the file on the server and returns a link that saves it (with its
