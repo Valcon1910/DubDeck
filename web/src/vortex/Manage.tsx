@@ -189,6 +189,7 @@ function MaintenanceCard() {
         })}
       </div>
       {err && <p className="vx-alert vx-alert-error" role="alert">{err}</p>}
+      {owner && <MacCookies />}
       <h3 className="vx-card-title">Video calls this month</h3>
       <div className="vx-maint-row">
         <span><strong>Call time used</strong><em className="vx-muted vx-small">Each person in a call counts. Calls stop at 600 hours a month, inside Cloudflare's free amount.</em></span>
@@ -207,5 +208,41 @@ function MaintenanceCard() {
         );
       })}
     </div>
+  );
+}
+
+// Only shows on the owner's Mac, where tools/mac-cookies is installed (127.0.0.1 only).
+const HELPER = "http://127.0.0.1:47231";
+type Helper = { status: "idle" | "working" | "done" | "failed"; step: string; at: number | null; error: string | null };
+function MacCookies() {
+  const [h, setH] = useState<Helper | null>(null);
+  useEffect(() => {
+    // One quick check; keep polling only when the helper answered (i.e. on the Mac).
+    let stop = false, t: ReturnType<typeof setInterval> | undefined;
+    const poll = async () => {
+      try {
+        const r = await fetch(HELPER + "/status", { signal: AbortSignal.timeout(1500) });
+        if (!stop && r.ok) { setH(await r.json()); return true; }
+      } catch { /* not this Mac */ }
+      return false;
+    };
+    void poll().then((ok) => { if (ok && !stop) t = setInterval(poll, 3000); });
+    return () => { stop = true; clearInterval(t); };
+  }, []);
+  if (!h) return null;
+  async function go() {
+    try { const r = await fetch(HELPER + "/refresh", { method: "POST" }); setH(await r.json()); } catch { /* next poll shows it */ }
+  }
+  return (
+    <>
+      <h3 className="vx-card-title">YouTube cookies (this Mac)</h3>
+      <div className="vx-maint-row">
+        <span><strong>Make new YouTube cookies</strong><em className="vx-muted vx-small">
+          {h.status === "working" ? h.step + "…" : h.status === "failed" ? `Failed: ${h.error}` : h.status === "done" ? `${h.step} (${new Date((h.at ?? 0) * 1000).toLocaleString()})`
+            : "Copies fresh cookies from the Vortex browser profile on this Mac to the downloader."}
+        </em></span>
+        <button className="vx-btn vx-btn-primary vx-btn-sm" disabled={h.status === "working"} onClick={() => void go()}>{h.status === "working" ? "Working…" : "Make new cookies"}</button>
+      </div>
+    </>
   );
 }
