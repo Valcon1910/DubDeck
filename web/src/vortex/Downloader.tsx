@@ -6,7 +6,7 @@ import { Tutorial } from "./Tutorial";
 import { Browse } from "./Browse";
 import { watchUrl, type VideoItem } from "./ytsearch";
 import { Editable, useEdit } from "./editable";
-import { serverDownload } from "./backend";
+import { startDownload } from "./downloads";
 import {
   bestThumb, buildPresets, fetchInfo, formatBytes, formatDuration, parseVideoId, isOpaqueRedirect, resolveRedirect, prepareServer, relayUrl, safeFilename,
   StreamError, type Preset, type StreamInfo,
@@ -101,46 +101,24 @@ export function Downloader() {
   const [selecting, setSelecting] = useState(false);
   const [chosen, setChosen] = useState<VideoItem[]>([]);
   const [batchKind, setBatchKind] = useState<"best" | "360" | "audio">("best");
-  const [batch, setBatch] = useState<{ n: number; of: number; title: string; progress: number | null } | null>(null);
+  const [batch] = useState<{ n: number; of: number; title: string; progress: number | null } | null>(null);
   const select = {
     on: selecting, ids: new Set(chosen.map((v) => v.id)), setOn: setSelecting,
     toggle: (v: VideoItem) => setChosen((l) => l.some((x) => x.id === v.id) ? l.filter((x) => x.id !== v.id) : [...l, v]),
   };
 
-  /** Download every chosen video, one after another (the browser asks to save each). */
-  async function downloadAll() {
-    if (batch || !chosen.length) return;
+  /** Starts every chosen video at once; they show in the card top left and in 🔔. */
+  function downloadAll() {
+    if (!chosen.length) return;
     setError(null); setNotice(null);
-    const list = [...chosen];
-    const failed: string[] = [];
-    let backup: boolean | null = null; // asked once per batch
-    for (let i = 0; i < list.length; i++) {
-      const v = list[i];
-      setBatch({ n: i + 1, of: list.length, title: v.title, progress: 0 });
-      const prog = (x: number | null) => setBatch({ n: i + 1, of: list.length, title: v.title, progress: x });
-      try {
-        const { info } = await fetchInfo(v.id);
-        const ps = buildPresets(info);
-        const p = ps.find((x) => x.key === (batchKind === "audio" ? "amp3" : batchKind === "360" ? "s360" : "s1080"))!;
-        const url = await (maint.has("render") ? Promise.reject(new Error("maintenance")) : serverDownload(info.id, info.title, p, (_s, x) => prog(x)))
-          .catch(async () => {
-            if (backup === null) backup = await askBackup(maint.has("render"));
-            if (!backup) throw new Error("no backup");
-            return prepareServer(info.id, p.server!, (x) => prog(x));
-          });
-        const a = document.createElement("a");
-        a.href = url; a.rel = "noopener";
-        document.body.append(a); a.click(); a.remove();
-        await new Promise((r) => setTimeout(r, 1500)); // let the browser start this save before the next
-      } catch {
-        failed.push(v.title);
-      }
+    const pick = batchKind === "audio" ? "amp3" : batchKind === "360" ? "s360" : "s1080";
+    for (const v of chosen) {
+      const ps = buildPresets({ status: "OK", id: v.id, title: v.title });
+      const p = ps.find((x) => x.key === pick) ?? ps[ps.length - 1];
+      startDownload(v.id, v.title, p);
     }
-    setBatch(null);
-    const ok = list.length - failed.length;
-    setChosen((l) => l.filter((v) => failed.includes(v.title)));
-    if (failed.length) setError(`${ok} of ${list.length} downloaded. These didn't work (still selected, try again or pick another quality): ${failed.join(" · ")}`);
-    else { setNotice(`All ${list.length} videos were saved. On iPad they're in Files → Downloads.`); setSelecting(false); }
+    setNotice(`Started ${chosen.length} download${chosen.length > 1 ? "s" : ""}. Follow them in the card top left; finished ones stay in 🔔 Notifications for 7 days.`);
+    setChosen([]); setSelecting(false);
   }
 
   const [search, setSearch] = useState<{ q: string; n: number } | null>(null);
@@ -237,26 +215,18 @@ export function Downloader() {
     const name = safeFilename(info.title, p.ext);
     // 1. Vortex's own download server (no daily limit).
     const renderOff = maint.has("render");
-    if (!renderOff) setSaving({ key: p.key, progress: null, stage: "Preparing" });
-    try {
-      if (renderOff) throw new Error("maintenance");
-      const url = await serverDownload(info.id, info.title, p, (stage, progress) => setSaving({ key: p.key, progress, stage }));
-      const a = document.createElement("a");
-      a.href = url; a.rel = "noopener";
-      document.body.append(a); a.click(); a.remove();
-      setReady({ label: p.label, url }); setEngine("render");
-      const msg = `Ready! “${p.label}” is saving now. On iPad it goes to Files → Downloads. If nothing happened, tap “Save again”.`;
+    if (!renderOff) {
+      // Runs in the background (several at once), shown top left and in 🔔.
+      startDownload(info.id, info.title, p);
+      const msg = `Started “${p.label}”. Follow it in the card top left; you can start more or go to other pages. It saves by itself when ready, and the link stays in 🔔 Notifications for 7 days.`;
       setNotice(msg);
-      setTimeout(() => setNotice((n) => (n === msg ? null : n)), 20_000);
-      setSaving(null);
+      setTimeout(() => setNotice((n) => (n === msg ? null : n)), 15_000);
       return;
-    } catch {
-      // 2. The RapidAPI backup below, only if they say yes.
-      setSaving(null);
-      if (!(await askBackup(renderOff))) {
-        setError((e) => e ?? "The download didn't work. Try again later, or pick another quality.");
-        return;
-      }
+    }
+    // Render is in maintenance: RapidAPI only if they say yes.
+    if (!(await askBackup(true))) {
+      setError((e) => e ?? "The download didn't work. Try again later, or pick another quality.");
+      return;
     }
     if (p.server) {
       setSaving({ key: p.key, progress: 0, stage: "Preparing" });

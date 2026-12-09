@@ -1099,3 +1099,31 @@ html[data-gaming="on"] img, html[data-gaming="on"] a { -webkit-user-drag: none; 
 .vx-engine summary { cursor: pointer; }
 .vx-engine-list { list-style: none; margin: 0.6rem 0 0; padding: 0; display: grid; gap: 0.45rem; }
 .vx-engine-list li { display: flex; gap: 0.55rem; align-items: baseline; }
+
+/* Downloads card (top left, every page) */
+.vx-dock { position: fixed; top: 74px; left: 12px; z-index: 2147483000; width: min(320px, calc(100vw - 24px)); background: var(--surface, #fff); color: var(--text, inherit); border: 1px solid var(--border-strong, rgba(127,127,127,.3)); border-radius: 14px; box-shadow: 0 10px 30px rgb(0 0 0 / .25); overflow: hidden; }
+.vx-dock-head { all: unset; box-sizing: border-box; display: flex; justify-content: space-between; width: 100%; padding: 10px 14px; font-weight: 600; font-size: 14px; cursor: pointer; }
+.vx-dock ul { list-style: none; margin: 0; padding: 0 14px 12px; display: grid; gap: 10px; max-height: 50vh; overflow: auto; }
+.vx-dock-title { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vx-dock-sub { font-size: 12px; color: var(--muted); }
+.vx-dock-bar { height: 5px; border-radius: 99px; background: var(--border-strong, rgba(127,127,127,.3)); overflow: hidden; margin-top: 5px; }
+.vx-dock-bar span { display: block; height: 100%; background: var(--vx-accent, #4f7cff); transition: width .4s; }
+.vx-dock-bar span.busy { animation: vx-dock-busy 1.2s ease-in-out infinite alternate; }
+@keyframes vx-dock-busy { from { margin-left: 0; } to { margin-left: 65%; } }
+
+/* Notifications bell */
+.vx-bell-wrap { position: relative; margin-left: auto; }
+.vx-bell { position: relative; border: 0; background: none; font-size: 20px; padding: 6px 8px; cursor: pointer; border-radius: 10px; }
+.vx-bell:hover { background: var(--border, rgba(127,127,127,.15)); }
+.vx-bell-n { position: absolute; top: 0; right: 0; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: #e5484d; color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
+.vx-notes { position: absolute; right: 0; top: calc(100% + 8px); z-index: 60; width: min(380px, calc(100vw - 24px)); max-height: 70vh; overflow: auto; background: var(--surface, #fff); border: 1px solid var(--border-strong, rgba(127,127,127,.3)); border-radius: 14px; box-shadow: 0 12px 34px rgb(0 0 0 / .25); padding: 12px 14px; }
+.vx-notes h2 { font-size: 16px; margin: 0 0 6px; }
+.vx-notes h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 12px 0 6px; display: flex; justify-content: space-between; }
+.vx-notes ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.vx-notes li { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 10px; }
+.vx-notes li.new { background: var(--vx-accent-soft, rgba(79,124,255,.1)); }
+.vx-notes-main { flex: 1; min-width: 0; display: flex; flex-direction: column; color: inherit; text-decoration: none; }
+.vx-notes-main strong { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vx-notes-main em { font-style: normal; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.vx-notes-act { display: flex; gap: 4px; align-items: center; }
+.vx-link-btn { border: 0; background: none; color: var(--vx-accent); font: inherit; font-size: 12px; cursor: pointer; text-transform: none; letter-spacing: 0; }
