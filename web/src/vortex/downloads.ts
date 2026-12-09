@@ -1,5 +1,5 @@
 // Every download you asked for, for the whole site: runs several at once, keeps
-// going while you're on other pages (the card top left), and is listed in the
+// going while you're on other pages (the card top right), and is listed in the
 // bell's Notifications with its link for 7 days. Kept in this browser.
 import { useSyncExternalStore } from "react";
 import { jobStatus, markAwake, startJob, wake } from "./backend";

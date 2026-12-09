@@ -107,7 +107,7 @@ export function Downloader() {
     toggle: (v: VideoItem) => setChosen((l) => l.some((x) => x.id === v.id) ? l.filter((x) => x.id !== v.id) : [...l, v]),
   };
 
-  /** Starts every chosen video at once; they show in the card top left and in 🔔. */
+  /** Starts every chosen video at once; they show in the card top right and in 🔔. */
   function downloadAll() {
     if (!chosen.length) return;
     setError(null); setNotice(null);
@@ -117,7 +117,7 @@ export function Downloader() {
       const p = ps.find((x) => x.key === pick) ?? ps[ps.length - 1];
       startDownload(v.id, v.title, p);
     }
-    setNotice(`Started ${chosen.length} download${chosen.length > 1 ? "s" : ""}. Follow them in the card top left; finished ones stay in 🔔 Notifications for 7 days.`);
+    setNotice(`Started ${chosen.length} download${chosen.length > 1 ? "s" : ""}. Follow them in the card top right; finished ones stay in 🔔 Notifications for 7 days.`);
     setChosen([]); setSelecting(false);
   }
 
@@ -216,9 +216,9 @@ export function Downloader() {
     // 1. Vortex's own download server (no daily limit).
     const renderOff = maint.has("render");
     if (!renderOff) {
-      // Runs in the background (several at once), shown top left and in 🔔.
+      // Runs in the background (several at once), shown top right and in 🔔.
       startDownload(info.id, info.title, p);
-      const msg = `Started “${p.label}”. Follow it in the card top left; you can start more or go to other pages. It saves by itself when ready, and the link stays in 🔔 Notifications for 7 days.`;
+      const msg = `Started “${p.label}”. Follow it in the card top right; you can start more or go to other pages. It saves by itself when ready, and the link stays in 🔔 Notifications for 7 days.`;
       setNotice(msg);
       setTimeout(() => setNotice((n) => (n === msg ? null : n)), 15_000);
       return;
