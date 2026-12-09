@@ -41,7 +41,7 @@ async function magicLink(since) {
             if (!text.includes(slug) && !/here\.now/i.test(text)) continue;
             const links = [...text.matchAll(/https:\/\/(?:[a-z0-9-]+\.)?here\.now\/[^\s"'<>)\]]+/gi)].map((x) => x[0].replace(/&amp;/g, "&")).filter((u) => !/unsubscribe|privacy|terms/i.test(u));
             const link = links.find((u) => /token|verify|access|auth|magic|login|code/i.test(u)) ?? links[0];
-            if (link) { note(`found the email in ${box}`); return link; }
+            if (link) { note(`found the email in ${box}; links: ${links.join(" | ")}`); return link; }
           }
         } finally { lock.release(); }
       }
@@ -68,7 +68,13 @@ try {
     note("asked here.now for a sign-in link");
     const link = await magicLink(since);
     await page.goto(link, { waitUntil: "domcontentloaded" });
-    await page.waitForURL((u) => u.hostname !== "here.now", { timeout: 30_000 }).catch(() => {});
+    await page.waitForTimeout(4000);
+    note(`after the link: ${page.url()}`);
+    await shot("after-link");
+    // Some links show a button to confirm.
+    const btn = page.locator("button, a").filter({ hasText: /continue|open|view|verify|confirm|sign in/i }).first();
+    if (await btn.count()) { await btn.click().catch(() => {}); await page.waitForTimeout(4000); note(`after the button: ${page.url()}`); }
+    await page.goto(`${SITE}/`, { waitUntil: "domcontentloaded" });
     note(page.url().includes("here.now/access") ? "STILL on the sign-in page" : "signed in");
   }
   for (const p of (process.env.PAGES || "#/").split(",").map((s) => s.trim()).filter(Boolean)) {
