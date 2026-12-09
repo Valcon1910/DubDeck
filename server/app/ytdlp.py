@@ -59,9 +59,11 @@ def base_args(cfg: Config) -> list[str]:
         "--ignore-config", "--no-exec", "--no-batch-file",
         "--socket-timeout", "30", "--retries", "10", "--fragment-retries", "10",
         "--no-colors",
-        # mweb gets a PO token from the bgutil helper; tv and web_embedded need none.
-        "--extractor-args", "youtube:player_client=default,mweb,tv,web_embedded",
     ]
+    # Optional PO token helper (bgutil, DUBDECK_POT=1). Off by default: it needs
+    # more memory than Render's free instance has; the cookies are enough.
+    if os.environ.get("DUBDECK_POT") == "1":
+        args += ["--extractor-args", "youtube:player_client=default,mweb,tv,web_embedded"]
     if cfg.cookies_file and Path(cfg.cookies_file).is_file():
         args += ["--cookies", str(_writable_cookies(cfg.cookies_file))]
     return args
