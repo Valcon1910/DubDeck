@@ -28,6 +28,8 @@ for (const f of ["config/allowed-emails.json", "config/allowed-emails-test.json"
 const owners = [...read("web/src/vortex/admins.ts").match(/OWNER_EMAILS = \[([^\]]*)\]/)?.[1].matchAll(/"([^"]+)"/g) ?? []]
   .map((m) => m[1].toLowerCase());
 for (const o of owners) emails.add(o);
+// The Vortex bot (site check), only when setup-chat passes it: test use only.
+if (process.env.TEST_BOT_EMAIL) emails.add(process.env.TEST_BOT_EMAIL.trim().toLowerCase());
 
 const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
 const name = (e) => e.split("@")[0].split(/[._-]+/).filter((p) => p && !/^\d+$/.test(p)).map((p) => p[0].toUpperCase() + p.slice(1)).join(" ");

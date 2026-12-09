@@ -52,6 +52,8 @@ jobs:
 
       - name: Create the chat database and members
         run: node scripts/chat-sync.mjs --schema
+        env:
+          TEST_BOT_EMAIL: ${{ secrets.GMAIL_USER }}
 
       - name: Make a new shared secret
         run: |
