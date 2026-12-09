@@ -23,25 +23,32 @@ const note = (s) => { log.push(s); console.log(s.replace(/https?:\/\/\S+/g, "<li
 async function magicLink(since) {
   const imap = new ImapFlow({ host: "imap.gmail.com", port: 993, secure: true, auth: { user: BOT, pass: PASS }, logger: false });
   await imap.connect();
+  let seen = 0;
   try {
     const end = Date.now() + 120_000;
+    const slug = new URL(SITE).hostname.split(".")[0];
     while (Date.now() < end) {
-      const lock = await imap.getMailboxLock("INBOX");
-      try {
-        const ids = await imap.search({ since: new Date(since - 60_000), from: "here.now" }, { uid: true });
-        for (const uid of (ids || []).reverse()) {
-          const m = await imap.fetchOne(String(uid), { source: true, internalDate: true }, { uid: true });
-          if (!m || m.internalDate < since - 5000) continue;
-          const text = m.source.toString("utf8").replace(/=\r?\n/g, "").replace(/=3D/g, "=");
-          const links = [...text.matchAll(/https:\/\/(?:[a-z0-9-]+\.)?here\.now\/[^\s"'<>)\]]+/gi)].map((x) => x[0]).filter((u) => !/unsubscribe|privacy|terms/i.test(u));
-          const link = links.find((u) => /token|verify|access|auth|magic|login/i.test(u)) ?? links[0];
-          if (link) return link.replace(/&amp;/g, "&");
-        }
-      } finally { lock.release(); }
+      for (const box of ["INBOX", "[Gmail]/All Mail", "[Gmail]/Spam"]) {
+        let lock;
+        try { lock = await imap.getMailboxLock(box); } catch { continue; }
+        try {
+          const ids = await imap.search({ since: new Date(since - 24 * 3600_000) }, { uid: true });
+          for (const uid of (ids || []).slice(-15).reverse()) {
+            const m = await imap.fetchOne(String(uid), { source: true, internalDate: true }, { uid: true });
+            if (!m || m.internalDate < since - 60_000) continue;
+            seen++;
+            const text = m.source.toString("utf8").replace(/=\r?\n/g, "").replace(/=3D/gi, "=");
+            if (!text.includes(slug) && !/here\.now/i.test(text)) continue;
+            const links = [...text.matchAll(/https:\/\/(?:[a-z0-9-]+\.)?here\.now\/[^\s"'<>)\]]+/gi)].map((x) => x[0].replace(/&amp;/g, "&")).filter((u) => !/unsubscribe|privacy|terms/i.test(u));
+            const link = links.find((u) => /token|verify|access|auth|magic|login|code/i.test(u)) ?? links[0];
+            if (link) { note(`found the email in ${box}`); return link; }
+          }
+        } finally { lock.release(); }
+      }
       await new Promise((r) => setTimeout(r, 5000));
     }
   } finally { await imap.logout().catch(() => {}); }
-  throw new Error("No sign-in email arrived in 2 minutes");
+  throw new Error(`No sign-in email arrived in 2 minutes (new emails seen: ${seen})`);
 }
 
 const browser = await chromium.launch();
