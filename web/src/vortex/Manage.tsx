@@ -158,6 +158,11 @@ function MaintenanceCard() {
   const owner = isOwner(me);
   const [usage, setUsage] = useState<Usage[] | null>(null);
   useEffect(() => { if (chat?.sb) void rapidUsage(chat.sb).then(setUsage); }, [chat?.sb]);
+  const [callMin, setCallMin] = useState<number | null>(null);
+  useEffect(() => {
+    if (!chat?.sb) return;
+    void chat.sb.from("call_usage").select("minutes").eq("month", new Date().toISOString().slice(0, 7)).then(({ data }) => setCallMin(data?.[0]?.minutes ?? 0));
+  }, [chat?.sb]);
   async function flip(s: Service, on: boolean) {
     if (!chat?.sb) return;
     setBusy(s); setErr(null);
@@ -184,6 +189,11 @@ function MaintenanceCard() {
         })}
       </div>
       {err && <p className="vx-alert vx-alert-error" role="alert">{err}</p>}
+      <h3 className="vx-card-title">Video calls this month</h3>
+      <div className="vx-maint-row">
+        <span><strong>Call time used</strong><em className="vx-muted vx-small">Each person in a call counts. Calls stop at 600 hours a month, inside Cloudflare's free amount.</em></span>
+        <strong>{callMin === null ? "…" : `${(callMin / 60).toFixed(1)} / 600 h`}</strong>
+      </div>
       <h3 className="vx-card-title">RapidAPI lookups</h3>
       <p className="vx-muted vx-small">What's left on each RapidAPI plan, as last reported by RapidAPI when someone used it.</p>
       {usage === null ? <p className="vx-muted vx-small">Loading…</p> : (["lookup", "download"] as const).map((k) => {
