@@ -1,11 +1,23 @@
-// The card top left while downloads run (on every page, Hexdrift too), and the
+// The card top right (under the Hexdrift party card) while downloads run (on every page, Hexdrift too), and the
 // RapidAPI question when Vortex's server couldn't do one.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { backupRapid, decline, isActive, remove, useDownloads } from "./downloads";
 
 export function DownloadDock() {
   const all = useDownloads();
   const [small, setSmall] = useState(false);
+  // Sits under the Hexdrift party card when there is one (both top right).
+  const [top, setTop] = useState<number | null>(null);
+  useEffect(() => {
+    const place = () => {
+      const r = document.querySelector(".hx-dock")?.getBoundingClientRect();
+      setTop(r && r.height ? Math.round(r.bottom + 10) : null);
+    };
+    place();
+    const t = window.setInterval(place, 400);
+    window.addEventListener("resize", place);
+    return () => { window.clearInterval(t); window.removeEventListener("resize", place); };
+  }, []);
   const active = all.filter(isActive);
   const ask = all.find((d) => d.status === "backup?");
   const recent = all.filter((d) => d.status === "ready" && Date.now() - d.created < 60 * 60_000 && !d.seen).slice(0, 3);
@@ -13,7 +25,7 @@ export function DownloadDock() {
   return (
     <>
       {shown.length > 0 && (
-        <aside className={`vx-dock ${small ? "small" : ""}`} aria-label="Downloads" aria-live="polite">
+        <aside className={`vx-dock ${small ? "small" : ""}`} style={top !== null ? { top } : undefined} aria-label="Downloads" aria-live="polite">
           <button type="button" className="vx-dock-head" onClick={() => setSmall((v) => !v)} aria-expanded={!small}>
             <span>⬇ {active.length ? `Downloading ${active.length}` : "Downloads ready"}</span><span aria-hidden="true">{small ? "▸" : "▾"}</span>
           </button>

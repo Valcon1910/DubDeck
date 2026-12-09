@@ -171,16 +171,6 @@ function Shell({ email, prefs, setPrefs, gravatar }: { email: string | null; pre
                 <button type="button" className="vx-side-show" aria-label="Show side menu" title="Show side menu" onClick={() => toggleSide(false)}>
                   <Icon name="chevron-right" />
                 </button>
-                {nav.filter((n) => n.show).map((n) => (
-                  <a key={n.r} href={n.r === "home" ? "#/" : `#/${n.r}`} aria-current={route === n.r ? "page" : undefined}>{n.label}{n.r === "chat" && <UnreadBadge count={unread} label="unread messages" />}</a>
-                ))}
-                {OTHER_SITE.url && <a href={OTHER_SITE.url} className="vx-site-switch">{OTHER_SITE.label}</a>}
-                {(editor || route === "manage" || route === "admin") && (
-                  <>
-                    <a className="vx-editor-btn vx-admin-btn" href="#/manage" aria-current={route === "manage" ? "page" : undefined}>Admin</a>
-                    <a className="vx-editor-btn" href="#/admin" aria-current={route === "admin" ? "page" : undefined}>Editor</a>
-                  </>
-                )}
               </nav>
             )}
             <NotificationBell />
