@@ -9,7 +9,7 @@ shows "Make new YouTube cookies". When pressed it:
   3. starts a Render redeploy so the server picks them up.
 Settings live in ~/.vortex-cookies/config.json (written by install.sh, mode 600).
 """
-import json, os, subprocess, sys, tempfile, threading, time, urllib.request
+import json, os, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -31,9 +31,14 @@ def render(method, path, body=None):
         f"https://api.render.com/v1{path}", method=method,
         data=None if body is None else json.dumps(body).encode(),
         headers={"Authorization": f"Bearer {CFG['render_api_key']}", "Accept": "application/json",
-                 "Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        return r.status
+                 "Content-Type": "application/json",
+                 "User-Agent": "vortex-cookies/1.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return r.status
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode("utf-8", "replace")[:200]
+        raise RuntimeError(f"Render said HTTP {e.code} on {method} {path.split('/')[-1]}: {detail}") from None
 
 
 def refresh():
