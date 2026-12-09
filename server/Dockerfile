@@ -3,6 +3,13 @@
 
 FROM denoland/deno:bin-2.9.8 AS deno
 
+# PO token helper (bgutil): yt-dlp's documented way past YouTube's
+# "confirm you're not a bot" check without signing in.
+FROM node:22-bookworm-slim AS pot
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates \
+ && git clone --branch 2.0.2 --depth 1 https://github.com/Brainicism/bgutil-ytdlp-pot-provider.git /pot \
+ && cd /pot/server && npm ci && npx tsc && npm prune --omit=dev
+
 FROM python:3.13-slim-bookworm
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -18,6 +25,8 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 COPY --from=deno /deno /usr/local/bin/deno
+COPY --from=pot /usr/local/bin/node /usr/local/bin/node
+COPY --from=pot /pot/server /opt/pot
 
 WORKDIR /app
 COPY server/requirements.txt ./requirements.txt
@@ -39,4 +48,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
   CMD python -c "import os,urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ.get(\"PORT\",\"8000\")}/healthz', timeout=4)"
 
 ENTRYPOINT ["/usr/bin/tini", "--"]
-CMD ["sh", "-c", "exec uvicorn --factory app.main:create_app --host 0.0.0.0 --port ${PORT} --proxy-headers --forwarded-allow-ips='*' --timeout-graceful-shutdown 15"]
+CMD ["sh", "-c", "node /opt/pot/build/main.js --port 4416 >/tmp/pot.log 2>&1 & exec uvicorn --factory app.main:create_app --host 0.0.0.0 --port ${PORT} --proxy-headers --forwarded-allow-ips='*' --timeout-graceful-shutdown 15"]
