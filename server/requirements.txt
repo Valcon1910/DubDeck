@@ -6,3 +6,4 @@ mutagen==1.48.1
 google-auth==2.62.0
 requests==2.34.2
 boto3==1.44.21
+bgutil-ytdlp-pot-provider==2.0.2
