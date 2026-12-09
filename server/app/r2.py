@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import threading
 import time
 from pathlib import Path
@@ -22,7 +23,13 @@ WEEK = 7 * 24 * 3600
 
 class R2:
     def __init__(self) -> None:
-        self.account = os.environ.get("R2_ACCOUNT_ID", "").strip()
+        # The 32-character account ID, even if a link or extra text was pasted.
+        raw = os.environ.get("R2_ACCOUNT_ID", "").strip().lower()
+        found = re.search(r"[0-9a-f]{32}", raw)
+        self.account = found.group(0) if found else raw
+        # EU-only buckets live at <id>.eu.r2.cloudflarestorage.com.
+        self.host = f"{self.account}.eu.r2.cloudflarestorage.com" if ".eu." in raw or os.environ.get("R2_JURISDICTION", "").lower() == "eu" else f"{self.account}.r2.cloudflarestorage.com"
+        self.id_ok = bool(found)
         self.key = os.environ.get("R2_ACCESS_KEY_ID", "").strip()
         self.secret = os.environ.get("R2_SECRET_ACCESS_KEY", "").strip()
         self.bucket = os.environ.get("R2_BUCKET", "").strip()
@@ -39,7 +46,7 @@ class R2:
             import boto3
             from botocore.config import Config as BotoConfig
             self._client = boto3.client(
-                "s3", endpoint_url=f"https://{self.account}.r2.cloudflarestorage.com",
+                "s3", endpoint_url=f"https://{self.host}",
                 aws_access_key_id=self.key, aws_secret_access_key=self.secret, region_name="auto",
                 config=BotoConfig(signature_version="s3v4", retries={"max_attempts": 3}))
         return self._client
@@ -102,3 +109,7 @@ def r2_reason(exc: Exception) -> str:
     if isinstance(resp, dict):
         code = str(resp.get("Error", {}).get("Code", ""))
     return f"{type(exc).__name__}{': ' + code if code else ''}"[:80]
+
+
+def r2_hint(r2: "R2") -> str:
+    return "" if r2.id_ok else "R2_ACCOUNT_ID isn't a 32-character account ID"

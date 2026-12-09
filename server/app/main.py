@@ -16,7 +16,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from .r2 import R2, r2_reason
+from .r2 import R2, r2_hint, r2_reason
 from . import ytdlp
 from .allowlist import Allowlist
 from .auth import Auth, User, api_error
@@ -375,7 +375,7 @@ def create_app(cfg: Config | None = None) -> FastAPI:
             out["expiresAt"] = link["expiresAt"] if link else None
             out["kept"] = False
             if s.r2_error:
-                out["r2Error"] = s.r2_error
+                out["r2Error"] = " · ".join(x for x in (s.r2_error, r2_hint(s.r2)) if x)
         return out
 
     # -- events (SSE) ---------------------------------------------------
