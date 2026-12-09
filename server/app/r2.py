@@ -93,3 +93,12 @@ class R2:
             "get_object", Params={"Bucket": self.bucket, "Key": key, "ResponseContentDisposition": disp},
             ExpiresIn=WEEK - 60)
         return {"url": url, "expiresAt": int(time.time()) + WEEK - 60}
+
+
+def r2_reason(exc: Exception) -> str:
+    """A short, secret-free reason (an error code), safe to show."""
+    code = ""
+    resp = getattr(exc, "response", None)
+    if isinstance(resp, dict):
+        code = str(resp.get("Error", {}).get("Code", ""))
+    return f"{type(exc).__name__}{': ' + code if code else ''}"[:80]

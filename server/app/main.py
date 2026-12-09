@@ -16,7 +16,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from .r2 import R2
+from .r2 import R2, r2_reason
 from . import ytdlp
 from .allowlist import Allowlist
 from .auth import Auth, User, api_error
@@ -55,6 +55,7 @@ class Services:
         self.r2 = R2()
         # Vortex jobs copied to R2: job id → {"state": uploading|done|skipped, ...}.
         self.vx_saved: dict[str, dict[str, Any]] = {}
+        self.r2_error = ""
 
 
 async def _cleanup_loop(s: Services) -> None:
@@ -340,7 +341,13 @@ def create_app(cfg: Config | None = None) -> FastAPI:
             saved = s.vx_saved.get(job_id)
             if saved is None and row and s.r2.on:
                 size = int(row.get("size") or 0)
-                if await asyncio.to_thread(s.r2.fits, size):
+                try:
+                    fits = await asyncio.to_thread(s.r2.fits, size)
+                except Exception as exc:  # noqa: BLE001 - R2 trouble never breaks a download
+                    log.warning("R2 check failed: %s", type(exc).__name__)
+                    s.r2_error = r2_reason(exc)
+                    fits = False
+                if fits:
                     saved = s.vx_saved[job_id] = {"state": "uploading"}
 
                     async def upload() -> None:
@@ -350,8 +357,9 @@ def create_app(cfg: Config | None = None) -> FastAPI:
                             link = await asyncio.to_thread(s.r2.put, s.library.media_path(row),
                                                            f"{job_id}/{row['id']}.{row['ext']}", name, ctype, size)
                             s.vx_saved[job_id] = {"state": "done", **link}
-                        except Exception:  # noqa: BLE001
+                        except Exception as exc:  # noqa: BLE001
                             log.exception("R2 upload failed")
+                            s.r2_error = r2_reason(exc)
                             s.vx_saved[job_id] = {"state": "skipped"}
                     asyncio.create_task(upload())
                 else:
@@ -366,6 +374,8 @@ def create_app(cfg: Config | None = None) -> FastAPI:
             out["link"] = link["url"] if link else None
             out["expiresAt"] = link["expiresAt"] if link else None
             out["kept"] = False
+            if s.r2_error:
+                out["r2Error"] = s.r2_error
         return out
 
     # -- events (SSE) ---------------------------------------------------
