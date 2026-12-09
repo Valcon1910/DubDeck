@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { joinCall, setSmall, startCall, useCall } from "../call/session";
+import { maintenanceText, useMaintenance } from "../maintenance";
 import { createParty, inviteToParty, joinParty, parsePartyInvite, getParty, useParty } from "../../hexdrift/partyhub";
 import { Avatar } from "../Settings";
 import { squareAvatar } from "../account";
@@ -392,6 +394,7 @@ function Thread({ c, onInfo }: { c: Conversation; onInfo: () => void }) {
             {c.kind === "group" ? `${c.members.length} ${c.members.length === 1 ? "member" : "members"}` : lastSeen(profiles.get(other!))}
           </span>
         </span>
+        <CallButton conversationId={c.id} />
         {c.kind === "group" && <button type="button" className="vx-btn vx-btn-ghost vx-btn-sm" onClick={onInfo}>Group info</button>}
       </header>
 
@@ -933,5 +936,32 @@ function PartyInvite({ code }: { code: string }) {
       <span>🏁 Hexdrift party <b>{code}</b></span>
       <button type="button" className="vx-btn" disabled={here} onClick={() => { try { joinParty(code); } catch { /* bad code */ } }}>{here ? "Joined" : "Join"}</button>
     </span>
+  );
+}
+
+/** Starts a video call in this chat (or joins the one going on). */
+function CallButton({ conversationId }: { conversationId: string }) {
+  const chat = useChat();
+  const call = useCall();
+  const off = useMaintenance().has("calls") && !chat?.owner;
+  const [busy, setBusy] = useState(false);
+  const here = call?.conversationId === conversationId;
+  async function go() {
+    if (!chat?.sb || busy) return;
+    if (off) { alert(maintenanceText("calls")); return; }
+    if (here) { setSmall(false); return; }
+    setBusy(true);
+    try {
+      const id = await startCall(chat.sb, conversationId);
+      await joinCall(chat.sb, chat.me, id, conversationId);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Couldn't start the call");
+    } finally { setBusy(false); }
+  }
+  return (
+    <button type="button" className="vx-icon-btn vx-chat-call" onClick={() => void go()} disabled={busy || !chat?.sb}
+      aria-label={here ? "Open the call" : "Start a video call"} title={off ? "Video calls are in maintenance" : here ? "Open the call" : "Video call"}>
+      {busy ? <span className="vx-spinner" aria-hidden="true" /> : "📹"}
+    </button>
   );
 }

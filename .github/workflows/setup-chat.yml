@@ -97,6 +97,19 @@ jobs:
           fi
           npx -y supabase@2.122.1 functions deploy hexdrift-turn --project-ref "$SUPABASE_PROJECT_REF" --no-verify-jwt --use-api
 
+      - name: Deploy Vortex video calls
+        env:
+          CF_CALLS_APP_ID: ${{ secrets.CF_CALLS_APP_ID }}
+          CF_CALLS_APP_SECRET: ${{ secrets.CF_CALLS_APP_SECRET }}
+        run: |
+          # The Cloudflare Realtime app secret stays in Supabase.
+          if [ -n "$CF_CALLS_APP_ID" ] && [ -n "$CF_CALLS_APP_SECRET" ]; then
+            npx -y supabase@2.122.1 secrets set --project-ref "$SUPABASE_PROJECT_REF" CF_CALLS_APP_ID="$CF_CALLS_APP_ID" CF_CALLS_APP_SECRET="$CF_CALLS_APP_SECRET"
+          else
+            echo "::warning::CF_CALLS_APP_ID / CF_CALLS_APP_SECRET aren't set: video calls stay off until they are."
+          fi
+          npx -y supabase@2.122.1 functions deploy vortex-call --project-ref "$SUPABASE_PROJECT_REF" --no-verify-jwt --use-api
+
       - name: Deploy Vortex email (personal email + announcements)
         env:
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
@@ -115,6 +128,7 @@ jobs:
           HERENOW_SITE_NAME: Vortex Engine (test)
           HERENOW_SITE_FILE: config/site-test.json
           HERENOW_ACCESS_FILE: config/allowed-emails-test.json
+          TEST_BOT_EMAIL: ${{ secrets.GMAIL_USER }}
         run: node scripts/sync-access.mjs
 
       - name: Check the sign-in bridge

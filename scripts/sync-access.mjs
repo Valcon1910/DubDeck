@@ -99,6 +99,10 @@ if (!SLUG) {
   process.exit(0);
 }
 
+// The test site only: the Vortex bot (the Vortex Gmail) that the site check (sync-access.yml) signs in with.
+const bot = (process.env.TEST_BOT_EMAIL ?? "").trim().toLowerCase();
+if (bot && /test/.test(FILE) && EMAIL.test(bot)) want.emails = [...new Set([...want.emails, bot])].sort();
+
 const personal = await linkedPersonal(want);
 if (personal.length) {
   want.emails = [...new Set([...want.emails, ...personal])].sort();

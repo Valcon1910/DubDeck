@@ -10,6 +10,8 @@ import { CHAT_ON, ChatProvider, UnreadBadge, useChat } from "./chat/store";
 import { isGaming } from "../hexdrift/gaming";
 import { leaveParty, setPartyClient, useParty } from "../hexdrift/partyhub";
 import { DownloadDock } from "./DownloadDock";
+import { CallView } from "./call/CallView";
+import { CallInvites } from "./call/CallInvites";
 import { NotificationBell } from "./Notifications";
 import { MaintenanceNotice, useMaintenance, useMaintenanceSync } from "./maintenance";
 import "@fontsource-variable/space-grotesk";
@@ -220,6 +222,8 @@ function Shell({ email, prefs, setPrefs, gravatar }: { email: string | null; pre
           <Suspense fallback={<div className="vx-game-loading" role="status">Loading Hexdrift…</div>}><Hexdrift /></Suspense>
         )}
         <DownloadDock />
+        <CallView />
+        <CallInvites />
         {party && !(maint.has("multiplayer") && !ownerHere) && <Suspense fallback={null}><PartyDock /></Suspense>}
         {settings && <Settings prefs={prefs} update={setPrefs} email={email} gravatar={gravatar} siteAccent={content.site.accent} onClose={() => setSettings(false)} />}
       </div>
