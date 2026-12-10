@@ -1,15 +1,66 @@
 #!/bin/sh
 # Cloudflare WARP as a local SOCKS5 proxy (127.0.0.1:40000) for yt-dlp, so
 # YouTube sees a Cloudflare address instead of Render's. Free; no account needed.
-# If anything fails, yt-dlp simply goes direct (it checks the port first).
+# Runs in a loop: when the server stops wireproxy (YouTube flagged the address),
+# it registers a fresh WARP profile and starts again. If WARP can't start at all,
+# yt-dlp goes direct (it checks the port first).
 D=/tmp/warp
 mkdir -p "$D" && cd "$D" || exit 0
-[ -f wgcf-account.toml ] || wgcf register --accept-tos >/dev/null 2>&1 || exit 0
-wgcf generate >/dev/null 2>&1 || exit 0
-cat > wireproxy.conf <<CONF
-WGConfig = $D/wgcf-profile.conf
+fails=0
+while [ "$fails" -lt 5 ]; do
+  rm -f wgcf-account.toml wgcf-profile.conf
+  if wgcf register --accept-tos >/dev/null 2>&1 && wgcf generate >/dev/null 2>&1; then
+    printf 'WGConfig = %s/wgcf-profile.conf\n\n[Socks5]\nBindAddress = 127.0.0.1:40000\n' "$D" > wireproxy.conf
+    wireproxy -c wireproxy.conf
+    fails=0
+  else
+    fails=$((fails + 1))
+  fi
+  sleep 3
+done
+EOF
+python3 - <<'EOF'
+p='server/app/ytdlp.py'; s=open(p).read()
+s=s.replace('''def has_cookies(cfg: Config) -> bool:''','''async def warp_renew(timeout: float = 30.0) -> bool:
+    """Stops wireproxy so bin/dubdeck-warp starts a fresh WARP profile (maybe a
+    different address); waits until it's listening again."""
+    import signal as _signal
+    stopped = False
+    for proc in Path("/proc").iterdir():
+        try:
+            if proc.name.isdigit() and (proc / "comm").read_text().strip() == "wireproxy":
+                os.kill(int(proc.name), _signal.SIGTERM)
+                stopped = True
+        except (OSError, ValueError):
+            continue
+    if not stopped:
+        return False
+    await asyncio.sleep(1.5)
+    loop = asyncio.get_running_loop()
+    end = loop.time() + timeout
+    while loop.time() < end:
+        if warp_up():
+            return True
+        await asyncio.sleep(1)
+    return False
 
-[Socks5]
-BindAddress = 127.0.0.1:40000
-CONF
-exec wireproxy -c wireproxy.conf
+
+def has_cookies(cfg: Config) -> bool:''')
+open(p,'w').write(s)
+p='server/app/jobs.py'; s=open(p).read()
+s=s.replace('''        attempts = [False] + ([True] if ytdlp.has_cookies(self.cfg) and not opts.noCookies else [])
+        for with_cookies in attempts:''','''        # Plan: no cookies → (blocked) fresh WARP address, no cookies → (blocked) cookies.
+        attempts = [False] + ([False] if ytdlp.warp_up() else []) \\
+            + ([True] if ytdlp.has_cookies(self.cfg) and not opts.noCookies else [])
+        for n, with_cookies in enumerate(attempts):''')
+s=s.replace('''            if code != 0 and not with_cookies and attempts[-1] and friendly(stderr).code == "bot_check":
+                continue  # YouTube asked for proof: try again with the cookies''','''            if code != 0 and n + 1 < len(attempts) and friendly(stderr).code == "bot_check":
+                # YouTube asked for proof. Next try: a fresh WARP address, then the cookies.
+                if not attempts[n + 1]:
+                    live.phase = "retrying"
+                    self._publish(job_id)
+                    await ytdlp.warp_renew()
+                continue''')
+open(p,'w').write(s)
+EOF
+grep -n "^import asyncio" server/app/ytdlp.py; cd server && python -m pytest -q 2>&1 | tail -1
