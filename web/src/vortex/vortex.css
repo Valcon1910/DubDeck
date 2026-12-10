@@ -1142,12 +1142,21 @@ html[data-gaming="on"] img, html[data-gaming="on"] a { -webkit-user-drag: none; 
 .vx-call-tile video.mirror { transform: scaleX(-1); }
 .vx-call-tile figcaption { position: absolute; left: 8px; bottom: 8px; font-size: 12px; background: rgb(0 0 0 / .55); padding: 3px 8px; border-radius: 99px; }
 .vx-call-bar { display: flex; justify-content: center; gap: 10px; padding: 12px; }
-.vx-call-btn { border: 0; border-radius: 99px; min-width: 48px; height: 48px; padding: 0 14px; font-size: 20px; background: #2c2750; color: #fff; cursor: pointer; }
-.vx-call-btn.off { background: #6b2737; }
+.vx-call-btn { border: 0; border-radius: 99px; width: 52px; height: 52px; padding: 0; display: inline-grid; place-items: center; background: rgb(255 255 255 / .1); color: #fff; cursor: pointer; transition: background .15s, transform .1s; backdrop-filter: blur(6px); }
+.vx-call-btn:hover:not(:disabled) { background: rgb(255 255 255 / .18); }
+.vx-call-btn:active:not(:disabled) { transform: scale(.94); }
+.vx-call-btn:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.vx-call-btn.off { background: #fff; color: #1d1934; }
 .vx-call-btn.on { background: var(--vx-accent, #6d4aff); }
-.vx-call-btn.leave { background: #e5484d; font-size: 15px; font-weight: 600; }
+.vx-call-btn.leave { background: #e5484d; width: 64px; }
+.vx-call-btn.leave:hover { background: #d13438; }
 .vx-call-btn:disabled { opacity: .5; cursor: default; }
-.vx-call-small .vx-call-btn { height: 38px; min-width: 38px; font-size: 16px; }
+.vx-call-small .vx-call-btn, .vx-call-pip .vx-call-btn { width: 40px; height: 40px; }
+.vx-call-small .vx-call-btn.leave, .vx-call-pip .vx-call-btn.leave { width: 50px; }
+.vx-call-small .vx-call-btn svg, .vx-call-pip .vx-call-btn svg { width: 18px; height: 18px; }
+.vx-call-pip { position: fixed; inset: 0; }
+.vx-call-pip .vx-call-bar { padding: 8px; gap: 8px; }
+.vx-call-tile figcaption { display: inline-flex; align-items: center; gap: 4px; }
 .vx-call-invite { position: fixed; left: 50%; top: 18px; transform: translateX(-50%); z-index: 2147483200; width: min(440px, calc(100vw - 24px)); background: var(--surface, #fff); color: var(--text, inherit); border: 1px solid var(--border-strong, rgba(127,127,127,.3)); border-radius: 16px; box-shadow: 0 14px 40px rgb(0 0 0 / .3); padding: 14px 16px; display: grid; gap: 10px; animation: hx-dock-in .3s both; }
 .vx-call-invite-people { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .vx-call-invite-people .vx-small { margin-left: 6px; }

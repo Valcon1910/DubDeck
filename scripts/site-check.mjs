@@ -51,8 +51,9 @@ async function magicLink(since) {
   throw new Error(`No sign-in email arrived in 2 minutes (new emails seen: ${seen})`);
 }
 
-const browser = await chromium.launch();
-const ctx = await browser.newContext({ viewport: { width: 1280, height: 820 }, deviceScaleFactor: 1 });
+// Fake camera and mic (a test pattern and a beep), allowed without asking, for call checks.
+const browser = await chromium.launch({ args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
+const ctx = await browser.newContext({ viewport: { width: 1280, height: 820 }, deviceScaleFactor: 1, permissions: ["camera", "microphone"] });
 const page = await ctx.newPage();
 const errors = [];
 page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
