@@ -14,6 +14,8 @@ export default async (page, shot, site) => {
 
   await page.goto(`${site}/#/chat`, { waitUntil: "networkidle" });
   await page.waitForTimeout(3000);
+  // First visit shows a tour; skip it.
+  await page.locator(".vx-tour").getByRole("button", { name: "Skip" }).click({ timeout: 3000 }).catch(() => {});
   if (!(await page.locator("a.vx-chat-item").count()) && owner) {
     await page.getByRole("button", { name: "New chat" }).click();
     await page.getByLabel("Search people").fill(owner.split("@")[0]);
