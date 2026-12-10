@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import media, ytdlp
+from . import cookie_refresh, media, ytdlp
 from .config import Config
 from .db import Database
 from .errors import FriendlyError, friendly
@@ -279,14 +279,31 @@ class JobManager:
 
         # 1. download with yt-dlp. First without cookies (through Cloudflare WARP
         # when it's up); only if YouTube asks "are you a bot" try again with them.
-        attempts = [False] + ([True] if ytdlp.has_cookies(self.cfg) and not opts.noCookies else [])
-        for with_cookies in attempts:
-            proc = await asyncio.create_subprocess_exec(
-                *ytdlp.download_args(self.cfg, opts, row["url"], work, cookies=with_cookies),
-                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-                env=ytdlp.child_env(self.cfg), cwd=str(work), start_new_session=True,
-                limit=1024 * 1024,
-            )
+        # If even the cookies get the bot check, refresh them with a headless
+        # browser (app/cookie_refresh.py) and try once more.
+        use = ytdlp.has_cookies(self.cfg) and not opts.noCookies
+        attempts = [False] + ([True, True] if use else [])
+        for n, with_cookies in enumerate(attempts):
+            if n == 2:
+                live.phase, live.progress = "refreshing", None
+                self._publish(job_id)
+                if not await cookie_refresh.refresh(ytdlp.cookie_copy(self.cfg),
+                                                    ytdlp.WARP_PROXY if ytdlp.warp_up() else None):
+                    self._fail(job_id, friendly(stderr))  # still the bot check
+                    return
+                if self._handle_stop(job_id, live):
+                    return
+            await cookie_refresh.start_download()
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    *ytdlp.download_args(self.cfg, opts, row["url"], work, cookies=with_cookies),
+                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                    env=ytdlp.child_env(self.cfg), cwd=str(work), start_new_session=True,
+                    limit=1024 * 1024,
+                )
+            except BaseException:
+                cookie_refresh.end_download()
+                raise
             live.procs = [proc]
             assert proc.stdout is not None and proc.stderr is not None
             stderr_task = asyncio.create_task(proc.stderr.read())
@@ -317,15 +334,18 @@ class JobManager:
                         done = json.loads(line[len(ytdlp.DONE_PREFIX):])
                     except json.JSONDecodeError:
                         pass
-            code = await proc.wait()
+            try:
+                code = await proc.wait()
+            finally:
+                cookie_refresh.end_download()
             stderr = (await stderr_task).decode("utf-8", "replace")
             live.procs = []
             if self._handle_stop(job_id, live):
                 return
             if code != 0 and not stderr.strip():
                 stderr = f"ERROR: yt-dlp exited with code {code}"
-            if code != 0 and not with_cookies and attempts[-1] and friendly(stderr).code == "bot_check":
-                continue  # YouTube asked for proof: try again with the cookies
+            if code != 0 and n + 1 < len(attempts) and friendly(stderr).code == "bot_check":
+                continue  # YouTube asked for proof: next, the cookies; then fresh cookies
             if code != 0 or not done or not done.get("filepath"):
                 self._fail(job_id, friendly(stderr) if code != 0 else
                            FriendlyError("unknown", "yt-dlp finished without producing a file.",

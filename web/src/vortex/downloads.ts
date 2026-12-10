@@ -79,7 +79,7 @@ async function follow(id: string) {
     const status: DlStatus = job.status === "queued" ? "queued" : job.phase === "saving" ? "saving" : "working";
     patch(id, {
       status, progress: job.progress || null,
-      stage: status === "queued" ? "Waiting in line" : status === "saving" ? "Saving for 7 days" : job.phase === "downloading" ? "Downloading" : "Preparing",
+      stage: status === "queued" ? "Waiting in line" : status === "saving" ? "Saving for 7 days" : job.phase === "downloading" ? "Downloading" : job.phase === "refreshing" ? "Getting fresh YouTube sign-in" : "Preparing",
     });
   }
   needBackup(id, "Lost the download server.");

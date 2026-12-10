@@ -68,6 +68,11 @@ def warp_up() -> bool:
         return False
 
 
+def cookie_copy(cfg: Config) -> Path:
+    """The writable copy of the cookies that yt-dlp uses (refreshed in place)."""
+    return _writable_cookies(cfg.cookies_file)
+
+
 def has_cookies(cfg: Config) -> bool:
     return bool(cfg.cookies_file and Path(cfg.cookies_file).is_file())
 

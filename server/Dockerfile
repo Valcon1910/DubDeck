@@ -3,8 +3,6 @@
 
 FROM denoland/deno:bin-2.9.8 AS deno
 
-# PO token helper (bgutil): yt-dlp's documented way past YouTube's
-# "confirm you're not a bot" check without signing in.
 # Cloudflare WARP helpers (wgcf makes a free WARP profile; wireproxy serves it as SOCKS5).
 FROM golang:1.25-bookworm AS warp
 ENV GOTOOLCHAIN=auto CGO_ENABLED=0 GOBIN=/out
@@ -27,7 +25,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PORT=8000
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg ca-certificates tini \
+ && apt-get install -y --no-install-recommends ffmpeg ca-certificates tini chromium \
  && rm -rf /var/lib/apt/lists/*
 
 COPY --from=deno /deno /usr/local/bin/deno
