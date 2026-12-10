@@ -35,6 +35,7 @@ async function downloader() {
   for (const [label, body] of [
     ["video 360p", { kind: "video", quality: "360" }],
     ["audio mp3", { kind: "audio", audioFormat: "mp3" }],
+    ["video 360p WITHOUT cookies", { kind: "video", quality: "360", noCookies: true }],
   ]) {
     const made = await fetch(`https://${host}/api/vx/jobs`, { method: "POST", headers: h, body: JSON.stringify({ url: "https://www.youtube.com/watch?v=jNQXAC9IVRw", title: "smoke test", ...body }) });
     const id = (await made.json().catch(() => ({}))).id;
