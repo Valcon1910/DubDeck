@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useChat, displayName } from "../chat/store";
 import { Avatar } from "../Settings";
-import { leaveCall, QUALITIES, setQuality, setSmall, toggleCamera, toggleMute, toggleShare, useCall, type Quality } from "./session";
+import { allowedQualities, leaveCall, QUALITIES, setQuality, setSmall, toggleCamera, toggleMute, toggleShare, useCall, type Quality } from "./session";
 
 // -- icons (24×24, stroke = currentColor) ---------------------------------
 const I = ({ children }: { children: ReactNode }) => (
@@ -114,7 +114,7 @@ export function CallView() {
       {!call.audioOnly && !inPip && (
         <select className="vx-call-quality" value={call.quality} aria-label="Video quality" title="Video quality"
           onChange={(e) => { const q = e.target.value as Quality; if (!QUALITIES[q].warn || confirm(QUALITIES[q].warn)) void setQuality(q); }}>
-          {(Object.keys(QUALITIES) as Quality[]).map((q) => <option key={q} value={q}>{QUALITIES[q].label}{QUALITIES[q].warn ? " ⚠" : ""}</option>)}
+          {allowedQualities(me, call.group).map((q) => <option key={q} value={q}>{QUALITIES[q].label}{QUALITIES[q].warn ? " ⚠" : ""}</option>)}
         </select>
       )}
       <button type="button" className="vx-call-btn leave" onClick={() => void leaveCall()} aria-label="Leave the call" title="Leave the call"><Hang /></button>
