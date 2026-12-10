@@ -53,6 +53,21 @@ def child_env(cfg: Config) -> dict[str, str]:
     return env
 
 
+WARP_PROXY = "socks5://127.0.0.1:40000"
+
+
+def warp_up() -> bool:
+    """True when the Cloudflare WARP proxy (bin/dubdeck-warp) is listening."""
+    if os.environ.get("DUBDECK_WARP") == "0":
+        return False
+    import socket
+    try:
+        with socket.create_connection(("127.0.0.1", 40000), timeout=0.3):
+            return True
+    except OSError:
+        return False
+
+
 def base_args(cfg: Config) -> list[str]:
     args = [
         sys.executable, "-m", "yt_dlp",
@@ -64,6 +79,8 @@ def base_args(cfg: Config) -> list[str]:
     # more memory than Render's free instance has; the cookies are enough.
     if os.environ.get("DUBDECK_POT") == "1":
         args += ["--extractor-args", "youtube:player_client=default,mweb,tv,web_embedded"]
+    if warp_up():
+        args += ["--proxy", WARP_PROXY]
     if cfg.cookies_file and Path(cfg.cookies_file).is_file():
         args += ["--cookies", str(_writable_cookies(cfg.cookies_file))]
     return args
