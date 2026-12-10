@@ -52,7 +52,7 @@ async function downloader() {
     if (job?.status !== "completed" || !job.link) { bad(`Downloader: ${label}`, `${job?.status ?? "no answer"}${job?.error ? `: ${job.error.code ?? ""} ${String(job.error.message ?? "").slice(0, 160)} | ${String(job.error.detail ?? "").replace(/https?:\/\/\S+/g, "<link>").replace(/\b\d{1,3}(\.\d{1,3}){3}\b|[0-9a-f]{0,4}(:[0-9a-f]{0,4}){3,7}/gi, "<ip>").slice(0, 300)}` : ""}`); continue; }
     const file = await fetch(job.link, { headers: { Range: "bytes=0-1023" } });
     const size = Number(file.headers.get("content-range")?.split("/")[1] ?? file.headers.get("content-length") ?? 0);
-    if (file.status === 200 || file.status === 206) ok(`Downloader: ${label}`, `file ready, ${(size / 1e6).toFixed(2)} MB, ${job.kept ? `kept 7 days in Cloudflare R2 (link valid ${Math.round((job.expiresAt * 1000 - Date.now()) / 864e5)} days)` : `NOT kept in R2${job.r2Error ? ` (${job.r2Error})` : ""}, link only while the server is awake`}`);
+    if (file.status === 200 || file.status === 206) ok(`Downloader: ${label}`, `file ready via ${job.via ?? "?"}, ${(size / 1e6).toFixed(2)} MB, ${job.kept ? `kept 7 days in Cloudflare R2 (link valid ${Math.round((job.expiresAt * 1000 - Date.now()) / 864e5)} days)` : `NOT kept in R2${job.r2Error ? ` (${job.r2Error})` : ""}, link only while the server is awake`}`);
     else bad(`Downloader: ${label}`, `file link answered HTTP ${file.status}`);
   }
 }

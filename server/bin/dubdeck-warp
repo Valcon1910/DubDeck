@@ -1,0 +1,15 @@
+#!/bin/sh
+# Cloudflare WARP as a local SOCKS5 proxy (127.0.0.1:40000) for yt-dlp, so
+# YouTube sees a Cloudflare address instead of Render's. Free; no account needed.
+# If anything fails, yt-dlp simply goes direct (it checks the port first).
+D=/tmp/warp
+mkdir -p "$D" && cd "$D" || exit 0
+[ -f wgcf-account.toml ] || wgcf register --accept-tos >/dev/null 2>&1 || exit 0
+wgcf generate >/dev/null 2>&1 || exit 0
+cat > wireproxy.conf <<CONF
+WGConfig = $D/wgcf-profile.conf
+
+[Socks5]
+BindAddress = 127.0.0.1:40000
+CONF
+exec wireproxy -c wireproxy.conf

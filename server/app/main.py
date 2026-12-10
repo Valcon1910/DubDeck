@@ -344,6 +344,7 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         if not job:
             raise api_error(404, "not_found", "That download doesn't exist.")
         out = {k: job[k] for k in ("status", "phase", "progress", "downloaded", "total", "eta", "error")}
+        out["via"] = "warp" if ytdlp.warp_up() else "direct"
         if job["status"] == "completed" and job["fileId"]:
             row = s.library.get(job["fileId"])
             saved = s.vx_saved.get(job_id)
