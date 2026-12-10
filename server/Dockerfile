@@ -7,8 +7,9 @@ FROM denoland/deno:bin-2.9.8 AS deno
 # "confirm you're not a bot" check without signing in.
 # Cloudflare WARP helpers (wgcf makes a free WARP profile; wireproxy serves it as SOCKS5).
 FROM golang:1.25-bookworm AS warp
-RUN git clone --depth 1 https://github.com/ViRb3/wgcf.git /src/wgcf && cd /src/wgcf && CGO_ENABLED=0 go build -o /out/wgcf . \
- && git clone --depth 1 https://github.com/whyvl/wireproxy.git /src/wireproxy && cd /src/wireproxy && CGO_ENABLED=0 go build -o /out/wireproxy ./cmd/wireproxy
+ENV GOTOOLCHAIN=auto CGO_ENABLED=0 GOBIN=/out
+RUN go install github.com/ViRb3/wgcf/v2@latest
+RUN go install github.com/windtf/wireproxy/cmd/wireproxy@latest
 
 FROM node:22-bookworm-slim AS pot
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates \
