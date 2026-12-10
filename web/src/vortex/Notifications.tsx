@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useChat } from "./chat/store";
 import { useContent } from "./content";
-import { clearFinished, isActive, markSeen, remove, saveAgain, useDownloads, type Dl } from "./downloads";
+import { cancel, clearFinished, isActive, markSeen, remove, saveAgain, useDownloads, type Dl } from "./downloads";
 
 const SEEN = "vortex.seenAnnouncements";
 function seenPosts(): Set<string> | null {
@@ -72,6 +72,7 @@ export function NotificationBell() {
                       <span className="vx-notes-main"><strong title={d.title}>{d.title}</strong><em>{d.preset.label} · {status(d)}</em></span>
                       <span className="vx-notes-act">
                         {d.status === "ready" && <button type="button" className="vx-btn vx-btn-primary vx-btn-sm" onClick={() => void saveAgain(d.id)}>Save</button>}
+                        {isActive(d) && <button type="button" className="vx-btn vx-btn-ghost vx-btn-sm" onClick={() => cancel(d.id)}>Cancel</button>}
                         {!isActive(d) && <button type="button" className="vx-icon-btn" aria-label="Remove" title="Remove" onClick={() => remove(d.id)}>×</button>}
                       </span>
                     </li>

@@ -935,7 +935,9 @@ button.vx-chat-person:hover { background: var(--surface-2); }
 /* Bigger brand in the side menu; when the menu is hidden it moves to the top bar's left. */
 .vx-brand-side .vx-brand-name { font-size: 27px; letter-spacing: -0.6px; }
 .vx-side-head { min-height: 52px; }
-.vx-brand-top { margin-right: auto; animation: vx-fade-in 0.3s var(--ease); }
+.vx-brand-top { animation: vx-fade-in 0.3s var(--ease); }
+/* The show-menu arrow sits right next to the Vortex name; the rest of the bar goes right. */
+.vx-side-hidden .vx-topnav { margin: 0 auto 0 10px; }
 .vx-brand-top .vx-brand-name { font-size: 24px; }
 @media (max-width: 860px) { .vx-brand-top { display: none; } }
 
@@ -1162,3 +1164,8 @@ html[data-gaming="on"] img, html[data-gaming="on"] a { -webkit-user-drag: none; 
 .vx-call-invite { position: fixed; left: 50%; top: 18px; transform: translateX(-50%); z-index: 2147483200; width: min(440px, calc(100vw - 24px)); background: var(--surface, #fff); color: var(--text, inherit); border: 1px solid var(--border-strong, rgba(127,127,127,.3)); border-radius: 16px; box-shadow: 0 14px 40px rgb(0 0 0 / .3); padding: 14px 16px; display: grid; gap: 10px; animation: hx-dock-in .3s both; }
 .vx-call-invite-people { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .vx-call-invite-people .vx-small { margin-left: 6px; }
+
+.vx-dock-row { display: flex; align-items: center; gap: 6px; }
+.vx-dock-row .vx-dock-title { flex: 1; min-width: 0; }
+.vx-dock-cancel { flex: none; width: 24px; height: 24px; border-radius: 50%; border: 0; display: inline-grid; place-items: center; background: transparent; color: inherit; opacity: .6; cursor: pointer; }
+.vx-dock-cancel:hover { opacity: 1; background: rgb(127 127 127 / .18); }

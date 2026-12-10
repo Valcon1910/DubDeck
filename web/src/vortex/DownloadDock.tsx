@@ -1,7 +1,7 @@
 // The card top right (under the Hexdrift party card) while downloads run (on every page, Hexdrift too), and the
 // RapidAPI question when Vortex's server couldn't do one.
 import { useEffect, useState } from "react";
-import { backupRapid, decline, isActive, remove, useDownloads } from "./downloads";
+import { backupRapid, cancel, decline, isActive, remove, useDownloads } from "./downloads";
 
 export function DownloadDock() {
   const all = useDownloads();
@@ -33,7 +33,14 @@ export function DownloadDock() {
             <ul>
               {shown.map((d) => (
                 <li key={d.id}>
-                  <div className="vx-dock-title" title={d.title}>{d.title}</div>
+                  <div className="vx-dock-row">
+                    <div className="vx-dock-title" title={d.title}>{d.title}</div>
+                    {isActive(d) && (
+                      <button type="button" className="vx-dock-cancel" onClick={() => cancel(d.id)} aria-label={`Cancel ${d.title}`} title="Cancel this download">
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+                      </button>
+                    )}
+                  </div>
                   <div className="vx-dock-sub">{d.preset.label} · {d.stage}{d.progress !== null && isActive(d) ? ` ${Math.round(d.progress * 100)}%` : ""}</div>
                   {isActive(d) && <div className="vx-dock-bar"><span style={{ width: d.progress === null ? "35%" : `${Math.max(3, d.progress * 100)}%` }} className={d.progress === null ? "busy" : ""} /></div>}
                   {d.status === "ready" && <div className="vx-dock-sub">✅ Saved. {d.kept ? "Link kept 7 days in 🔔" : "In 🔔 Notifications"}</div>}

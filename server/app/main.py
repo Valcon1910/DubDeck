@@ -330,6 +330,14 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         job = s.jobs.create([JobItem(url=url, title=body.title)], [url], opts)[0]
         return {"id": job["id"]}
 
+    @app.post("/api/vx/jobs/{job_id}/cancel")
+    async def vx_cancel(job_id: str) -> dict[str, bool]:
+        try:
+            s.jobs.action(job_id, "cancel")
+        except ValueError:
+            pass  # already finished
+        return {"ok": True}
+
     @app.get("/api/vx/jobs/{job_id}")
     async def vx_job(job_id: str) -> dict[str, Any]:
         job = s.jobs.get(job_id)
