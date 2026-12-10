@@ -73,6 +73,7 @@ jobs:
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+          TEST_BOT_EMAIL: ${{ secrets.GMAIL_USER }}
         run: node scripts/chat-sync.mjs
 
   # Site check: signs in to the TEST site as the Vortex bot (the Vortex Gmail) and

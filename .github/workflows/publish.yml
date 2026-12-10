@@ -106,6 +106,8 @@ jobs:
       # Applies database changes and lets in anyone newly added to the access lists.
       - name: Update Chat
         if: env.SUPABASE_ACCESS_TOKEN != '' && env.SUPABASE_PROJECT_REF != ''
+        env:
+          TEST_BOT_EMAIL: ${{ secrets.GMAIL_USER }}
         run: node scripts/chat-sync.mjs --schema
 
       # The Hexdrift record checker, deployed per physics version (hexdrift-v3, …)
