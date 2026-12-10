@@ -32,6 +32,13 @@ async function downloader() {
   const probe = await fetch(`https://${host}/api/vx/jobs/ping`, { headers: h });
   if (probe.status !== 404) return bad("Downloader: new routes", `HTTP ${probe.status} (Render may still be deploying the update)`);
   ok("Downloader: new routes deployed");
+  {
+    const t = Date.now();
+    const r = await fetch(`https://${host}/api/vx/search?q=${encodeURIComponent("me at the zoo")}`, { headers: h }).catch(() => null);
+    const d = r ? await r.json().catch(() => null) : null;
+    if (r?.ok && d?.items?.length) ok("Search (yt-dlp)", `${d.items.length} results in ${Math.round((Date.now() - t) / 1000)} s`);
+    else bad("Search (yt-dlp)", `HTTP ${r?.status ?? "no answer"} ${d?.error?.message ?? ""}`);
+  }
   for (const [label, body] of [
     ["video 360p", { kind: "video", quality: "360" }],
     ["audio mp3", { kind: "audio", audioFormat: "mp3" }],
