@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .r2 import R2, r2_hint, r2_reason
-from . import ytdlp
+from . import ram, ytdlp
 from .allowlist import Allowlist
 from .auth import Auth, User, api_error
 from .config import Config, load_config
@@ -272,7 +272,8 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     async def preview(body: PreviewRequest, _: User = Depends(user)) -> dict[str, Any]:
         url = clean_url(body.url)
         try:
-            info = await ytdlp.preview(cfg, url)
+            async with ram.need(ram.SEARCH):
+                info = await ytdlp.preview(cfg, url)
         except ytdlp.YtdlpError as exc:
             raise api_error(422, exc.err.code, exc.err.message) from exc
         if info.get("type") == "playlist":
@@ -329,6 +330,18 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         opts = DownloadOptions(kind=body.kind, quality=body.quality, audioFormat=body.audioFormat, noCookies=body.noCookies)
         job = s.jobs.create([JobItem(url=url, title=body.title)], [url], opts)[0]
         return {"id": job["id"]}
+
+    @app.get("/api/vx/search")
+    async def vx_search(q: str, n: int = 20) -> dict[str, Any]:
+        q = q.strip()[:200]
+        if not q:
+            raise api_error(400, "empty", "Type something to search for.")
+        try:
+            async with ram.need(ram.SEARCH):   # waits its turn when the server is busy
+                items = await ytdlp.search(cfg, q, n)
+        except ytdlp.YtdlpError as exc:
+            raise api_error(422, exc.err.code, exc.err.message) from exc
+        return {"items": items}
 
     @app.post("/api/vx/jobs/{job_id}/cancel")
     async def vx_cancel(job_id: str) -> dict[str, bool]:

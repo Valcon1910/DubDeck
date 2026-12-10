@@ -103,10 +103,16 @@ jobs:
         env:
           CF_CALLS_APP_ID: ${{ secrets.CF_CALLS_APP_ID }}
           CF_CALLS_APP_SECRET: ${{ secrets.CF_CALLS_APP_SECRET }}
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          CF_ANALYTICS_TOKEN: ${{ secrets.CF_ANALYTICS_TOKEN }}
         run: |
           # The Cloudflare Realtime app secret stays in Supabase.
           if [ -n "$CF_CALLS_APP_ID" ] && [ -n "$CF_CALLS_APP_SECRET" ]; then
             npx -y supabase@2.122.1 secrets set --project-ref "$SUPABASE_PROJECT_REF" CF_CALLS_APP_ID="$CF_CALLS_APP_ID" CF_CALLS_APP_SECRET="$CF_CALLS_APP_SECRET"
+            # Optional: Cloudflare's own data count, so calls stop at 95% of the free amount exactly.
+            if [ -n "$CF_ACCOUNT_ID" ] && [ -n "$CF_ANALYTICS_TOKEN" ]; then
+              npx -y supabase@2.122.1 secrets set --project-ref "$SUPABASE_PROJECT_REF" CF_ACCOUNT_ID="$CF_ACCOUNT_ID" CF_ANALYTICS_TOKEN="$CF_ANALYTICS_TOKEN"
+            fi
           else
             echo "::warning::CF_CALLS_APP_ID / CF_CALLS_APP_SECRET aren't set: video calls stay off until they are."
           fi

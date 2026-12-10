@@ -30,6 +30,12 @@ export function NotificationBell() {
   const chat = useChat();
   const posts = useContent().announcements.items;
   const [seen, setSeen] = useState(seenPosts);
+  // A download just started: open the list so you can follow it.
+  useEffect(() => {
+    const show = () => setOpen(true);
+    window.addEventListener("vx-open-notes", show);
+    return () => window.removeEventListener("vx-open-notes", show);
+  }, []);
   // First visit: older posts count as read.
   useEffect(() => {
     if (seen) return;
@@ -56,7 +62,7 @@ export function NotificationBell() {
   return (
     <div className="vx-bell-wrap">
       <button type="button" className="vx-bell" aria-label={`Notifications${count ? ` (${count} new)` : ""}`} aria-expanded={open} onClick={() => (open ? close() : setOpen(true))}>
-        <span aria-hidden="true">🔔</span>{count > 0 && <span className="vx-bell-n">{count > 99 ? "99+" : count}</span>}
+        <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 5 2 6.5 2 6.5H4S6 14 6 9" /><path d="M10 19.5a2.2 2.2 0 0 0 4 0" /></svg>{count > 0 && <span className="vx-bell-n">{count > 99 ? "99+" : count}</span>}
       </button>
       {open && (
         <>
@@ -69,7 +75,8 @@ export function NotificationBell() {
                 <ul>
                   {dls.map((d) => (
                     <li key={d.id} className={d.seen ? "" : "new"}>
-                      <span className="vx-notes-main"><strong title={d.title}>{d.title}</strong><em>{d.preset.label} · {status(d)}</em></span>
+                      <span className="vx-notes-main"><strong title={d.title}>{d.title}</strong><em>{d.preset.label} · {status(d)}</em>
+                        {isActive(d) && <span className="vx-dock-bar"><span style={{ width: d.progress === null ? "35%" : `${Math.max(3, d.progress * 100)}%` }} className={d.progress === null ? "busy" : ""} /></span>}</span>
                       <span className="vx-notes-act">
                         {d.status === "ready" && <button type="button" className="vx-btn vx-btn-primary vx-btn-sm" onClick={() => void saveAgain(d.id)}>Save</button>}
                         {isActive(d) && <button type="button" className="vx-btn vx-btn-ghost vx-btn-sm" onClick={() => cancel(d.id)}>Cancel</button>}

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import shutil
@@ -13,7 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import cookie_refresh, media, ytdlp
+from . import cookie_refresh, media, ram, ytdlp
 from .config import Config
 from .db import Database
 from .errors import FriendlyError, friendly
@@ -50,6 +51,7 @@ class JobManager:
         self.cfg, self.db, self.bus, self.library, self.settings = cfg, db, bus, library, settings
         self.live: dict[str, Live] = {}
         self.tasks: dict[str, asyncio.Task[None]] = {}
+        self._slots: dict[str, contextlib.AsyncExitStack] = {}  # memory held by each job's yt-dlp
         self._wake = asyncio.Event()
         self._scheduler_task: asyncio.Task[None] | None = None
 
@@ -238,6 +240,9 @@ class JobManager:
             log.exception("job %s crashed", job_id)
             self._fail(job_id, FriendlyError("internal", "Something went wrong on the server.", str(exc)[:500]))
         finally:
+            slot = self._slots.pop(job_id, None)
+            if slot:
+                await slot.aclose()   # memory promised to a yt-dlp run that crashed
             self.tasks.pop(job_id, None)
             self.live.pop(job_id, None)
             self.wake()
@@ -293,7 +298,12 @@ class JobManager:
                     return
                 if self._handle_stop(job_id, live):
                     return
-            await cookie_refresh.start_download()
+            def waiting_ram() -> None:
+                live.phase, live.progress = "waiting", None
+                self._publish(job_id)
+            slot = contextlib.AsyncExitStack()
+            self._slots[job_id] = slot
+            await slot.enter_async_context(ram.need(ram.DOWNLOAD, waiting_ram))
             try:
                 proc = await asyncio.create_subprocess_exec(
                     *ytdlp.download_args(self.cfg, opts, row["url"], work, cookies=with_cookies),
@@ -302,7 +312,7 @@ class JobManager:
                     limit=1024 * 1024,
                 )
             except BaseException:
-                cookie_refresh.end_download()
+                await slot.aclose()
                 raise
             live.procs = [proc]
             assert proc.stdout is not None and proc.stderr is not None
@@ -337,7 +347,7 @@ class JobManager:
             try:
                 code = await proc.wait()
             finally:
-                cookie_refresh.end_download()
+                await slot.aclose()
             stderr = (await stderr_task).decode("utf-8", "replace")
             live.procs = []
             if self._handle_stop(job_id, live):
@@ -370,9 +380,10 @@ class JobManager:
                     live.progress = frac
                     self._publish(job_id, force=False)
 
-                code, err = await media.run_ffmpeg(
-                    media.transcode_args(path, out, opts.container, v, a), info.get("duration"),
-                    on_progress, lambda p: live.procs.append(p))
+                async with ram.need(ram.CONVERT):
+                    code, err = await media.run_ffmpeg(
+                        media.transcode_args(path, out, opts.container, v, a), info.get("duration"),
+                        on_progress, lambda p: live.procs.append(p))
                 live.procs = []
                 if self._handle_stop(job_id, live):
                     return

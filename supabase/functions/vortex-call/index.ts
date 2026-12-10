@@ -1,7 +1,7 @@
 // Vortex video calls: talks to Cloudflare Realtime's SFU for the browser (the
-// app secret stays here), checks you're in the chat, keeps calls to 10 people,
-// and counts participant-minutes so calls stop at a monthly limit before they
-// could cost money. Everyone's media goes through Cloudflare, so nobody in a
+// app secret stays here), checks you're in the chat, keeps calls to 25 people,
+// and counts the data Cloudflare sends so calls stop at 95% of the free
+// monthly amount, before they could cost money. Everyone's media goes through Cloudflare, so nobody in a
 // call sees anyone else's IP.
 
 const URL = Deno.env.get("SUPABASE_URL")!;
@@ -11,9 +11,15 @@ const APP = Deno.env.get("CF_CALLS_APP_ID") ?? "";
 const SECRET = Deno.env.get("CF_CALLS_APP_SECRET") ?? "";
 const TURN_ID = Deno.env.get("CF_TURN_KEY_ID") ?? "";
 const TURN_TOKEN = Deno.env.get("CF_TURN_API_TOKEN") ?? "";
-/** Participant-minutes a month (default 600 hours, about 700 GB: under Cloudflare's free 1,000 GB). */
-const CAP = Number(Deno.env.get("CALL_MINUTES_CAP") ?? 36000);
-const MAX = 10;
+/** Cloudflare Realtime's free data a month (GB); calls stop at 95% of it. */
+const FREE_GB = Number(Deno.env.get("CALL_FREE_GB") ?? 1000);
+const STOP_MB = FREE_GB * 1000 * 0.95;
+/** Optional: lets us read Cloudflare's own count instead of only our estimate. */
+const CF_ACCOUNT = Deno.env.get("CF_ACCOUNT_ID") ?? "";
+const CF_ANALYTICS = Deno.env.get("CF_ANALYTICS_TOKEN") ?? "";
+/** What a video costs Cloudflare per viewer (kbit/s) when the sender hasn't said its quality. */
+const VIDEO_KBPS = 1500, AUDIO_KBPS = 48;
+const MAX = 25;
 const CF = `https://rtc.live.cloudflare.com/v1/apps/${APP}`;
 
 const CORS = {
@@ -38,6 +44,41 @@ async function cf(path: string, method: string, body?: unknown) {
   return data;
 }
 const month = () => new Date().toISOString().slice(0, 7);
+function resetDay() {
+  const d = new Date(); const n = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1));
+  return n.toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
+}
+const limitMsg = () => `Video calls used this month's free data. They'll be back on ${resetDay()}.`;
+
+/** Cloudflare's own count of the data it sent this month (MB), or null. */
+async function cloudflareMb(): Promise<number | null> {
+  if (!CF_ACCOUNT || !CF_ANALYTICS) return null;
+  const now = new Date();
+  const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
+  const query = `query($a:String!,$s:Time!,$e:Time!){viewer{accounts(filter:{accountTag:$a}){callsUsageAdaptiveGroups(limit:1,filter:{datetimeMinute_geq:$s,datetimeMinute_lt:$e}){sum{egressBytes}}}}}`;
+  const res = await fetch("https://api.cloudflare.com/client/v4/graphql", {
+    method: "POST", headers: { Authorization: `Bearer ${CF_ANALYTICS}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ query, variables: { a: CF_ACCOUNT, s: start, e: now.toISOString() } }),
+  }).catch(() => null);
+  const data = res?.ok ? await res.json().catch(() => null) : null;
+  const bytes = data?.data?.viewer?.accounts?.[0]?.callsUsageAdaptiveGroups?.[0]?.sum?.egressBytes;
+  return typeof bytes === "number" ? Math.round(bytes / 1e6) : null;
+}
+
+/** True once this month's data reaches 95% of the free amount. */
+async function overLimit(): Promise<boolean> {
+  const [use] = await db(`call_usage?month=eq.${month()}&select=egress_mb,real_mb,checked_at`);
+  let real = use?.real_mb ?? null;
+  if (!use?.checked_at || Date.now() - new Date(use.checked_at).getTime() > 5 * 60_000) {
+    const got = await cloudflareMb();
+    if (got !== null) real = got;
+    await db("call_usage?on_conflict=month", {
+      method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=representation" },
+      body: JSON.stringify({ month: month(), real_mb: real, checked_at: new Date().toISOString() }),
+    }).catch(() => {});
+  }
+  return Math.max(use?.egress_mb ?? 0, real ?? 0) >= STOP_MB;
+}
 const q = encodeURIComponent;
 
 async function iceServers() {
@@ -83,6 +124,7 @@ Deno.serve(async (req) => {
     if (maint?.[0]?.off && !owner && action !== "leave") return json({ error: "Video calls are in maintenance. They'll be available again later." }, 503);
 
     if (action === "start") {
+      if (await overLimit()) return json({ error: limitMsg() }, 429);
       const conv = String(body.conversation ?? "");
       const part = await db(`participants?conversation_id=eq.${q(conv)}&email=eq.${q(me)}&select=email`);
       if (!part.length) return json({ error: "You're not in this chat" }, 403);
@@ -103,8 +145,7 @@ Deno.serve(async (req) => {
     switch (action) {
       case "join": {
         if (call.ended_at) return json({ error: "This call has ended" }, 410);
-        const [use] = await db(`call_usage?month=eq.${month()}&select=minutes`);
-        if ((use?.minutes ?? 0) >= CAP && !owner) return json({ error: "Video calls reached this month's free limit. They'll be back next month." }, 429);
+        if (await overLimit()) return json({ error: limitMsg() }, 429);
         const people = await active(callId);
         if (!people.some((p) => p.email === me) && people.length >= MAX) return json({ error: `This call is full (${MAX} people)` }, 409);
         const s = await cf("/sessions/new", "POST");
@@ -160,10 +201,23 @@ Deno.serve(async (req) => {
         const patch: Record<string, unknown> = { seen_at: new Date().toISOString() };
         if (typeof body.muted === "boolean") patch.muted = body.muted;
         if (typeof body.camera === "boolean") patch.camera = body.camera;
+        if (typeof body.kbps === "number") patch.kbps = Math.max(100, Math.min(8000, Math.round(body.kbps)));
         await db(`call_members?call_id=eq.${callId}&email=eq.${q(me)}`, { method: "PATCH", body: JSON.stringify(patch) });
-        const add = Math.max(0, Math.min(2, Math.round(since)));
-        if (add) await db(`rpc/add_call_minutes`, { method: "POST", body: JSON.stringify({ p_month: month(), p_minutes: add }) }).catch(() => {});
-        await active(callId);
+        const add = Math.max(0, Math.min(2, since));
+        const people = await active(callId);
+        if (add > 0) {
+          // What Cloudflare sent me since my last ping: everyone else's mic, plus their video when it's on.
+          const others = await db(`call_members?call_id=eq.${callId}&left_at=is.null&email=neq.${q(me)}&select=camera,kbps`) as { camera: boolean; kbps: number | null }[];
+          const kbps = others.reduce((n, o) => n + AUDIO_KBPS + (o.camera ? (o.kbps ?? VIDEO_KBPS) : 0), 0);
+          const mb = Math.round((add * 60 * kbps) / 8 / 1000);
+          await db(`rpc/add_call_usage`, { method: "POST", body: JSON.stringify({ p_month: month(), p_minutes: Math.round(add), p_mb: mb }) }).catch(() => {});
+        }
+        if (people.length && await overLimit()) {
+          // Out of free data: end the call for everyone.
+          await db(`call_members?call_id=eq.${callId}&left_at=is.null`, { method: "PATCH", body: JSON.stringify({ left_at: new Date().toISOString(), tracks: [] }) });
+          await db(`calls?id=eq.${callId}&ended_at=is.null`, { method: "PATCH", body: JSON.stringify({ ended_at: new Date().toISOString() }) });
+          return json({ gone: true, limit: limitMsg() });
+        }
         return json({ ok: true });
       }
       case "leave": {
