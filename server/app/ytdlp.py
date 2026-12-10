@@ -276,6 +276,39 @@ async def preview(cfg: Config, url: str) -> dict[str, Any]:
     return summarize(info)
 
 
+async def search(cfg: Config, query: str, count: int = 20) -> list[dict[str, Any]]:
+    """YouTube search results (no download), newest yt-dlp layout of flat entries."""
+    count = max(1, min(40, count))
+    args = base_args(cfg, cookies=False) + ["-J", "--flat-playlist", "--no-warnings", "--", f"ytsearch{count}:{query}"]
+    proc = await asyncio.create_subprocess_exec(
+        *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        env=child_env(cfg), start_new_session=True,
+    )
+    try:
+        out, err = await asyncio.wait_for(proc.communicate(), PREVIEW_TIMEOUT)
+    except asyncio.TimeoutError:
+        kill_tree(proc)
+        raise YtdlpError(FriendlyError("timeout", "YouTube took too long to answer. Try again."))
+    if proc.returncode != 0:
+        raise YtdlpError(friendly(err.decode("utf-8", "replace")))
+    try:
+        info = json.loads(out)
+    except json.JSONDecodeError as exc:
+        raise YtdlpError(FriendlyError("unknown", "Couldn't read the search results.")) from exc
+    items = []
+    for e in info.get("entries") or []:
+        vid = e.get("id")
+        if not isinstance(vid, str) or len(vid) != 11:
+            continue   # channels and playlists in the results
+        items.append({
+            "id": vid, "title": e.get("title") or "Untitled video",
+            "channelId": e.get("channel_id"), "channelTitle": e.get("channel") or e.get("uploader"),
+            "duration": e.get("duration"), "views": e.get("view_count"),
+            "thumb": _best_thumb(e) or f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg",
+        })
+    return items
+
+
 def kill_tree(proc: asyncio.subprocess.Process, sig: int = signal.SIGTERM) -> None:
     if proc.returncode is not None:
         return

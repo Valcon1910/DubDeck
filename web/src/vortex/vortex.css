@@ -1169,3 +1169,7 @@ html[data-gaming="on"] img, html[data-gaming="on"] a { -webkit-user-drag: none; 
 .vx-dock-row .vx-dock-title { flex: 1; min-width: 0; }
 .vx-dock-cancel { flex: none; width: 24px; height: 24px; border-radius: 50%; border: 0; display: inline-grid; place-items: center; background: transparent; color: inherit; opacity: .6; cursor: pointer; }
 .vx-dock-cancel:hover { opacity: 1; background: rgb(127 127 127 / .18); }
+.vx-call-quality { height: 40px; border-radius: 99px; padding: 0 12px; background: rgba(255,255,255,.14); color: #fff; border: 1px solid rgba(255,255,255,.2); font: inherit; font-size: 13px; cursor: pointer; }
+.vx-call-quality option { color: #000; }
+.vx-notes .vx-dock-bar { display: block; width: 100%; }
+.vx-bell svg { display: block; }

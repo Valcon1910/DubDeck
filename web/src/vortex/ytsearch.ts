@@ -1,7 +1,8 @@
-import { noteRapid } from "./maintenance";
+import { serverSearch } from "./backend";
+import { isOff, noteRapid } from "./maintenance";
 import { pic } from "./pic";
 
-// Search YouTube and browse channels through the "YouTube" API on RapidAPI
+// Search YouTube with yt-dlp on Vortex's server (RapidAPI as backup), and browse channels through the "YouTube" API on RapidAPI
 // (youtube138.p.rapidapi.com). The browser calls /ys/... on this site; the
 // here.now proxy route adds the RapidAPI key, so it never reaches the browser.
 
@@ -153,6 +154,21 @@ async function feedVideos(id: string, signal?: AbortSignal): Promise<VideoItem[]
 }
 
 export async function searchVideos(q: string, signal?: AbortSignal): Promise<{ items: Item[]; cursor?: string }> {
+  // First Vortex's own server (yt-dlp: no quota); RapidAPI only if that fails.
+  if (!isOff("render")) {
+    try {
+      const found = await serverSearch(q, signal);
+      return {
+        items: found.map((v) => ({
+          kind: "video" as const, id: v.id, title: v.title, thumb: pic(v.thumb),
+          channelId: v.channelId ?? undefined, channelTitle: v.channelTitle ?? undefined,
+          duration: duration(v.duration), views: v.views != null ? compact(v.views) : undefined,
+        })),
+      };
+    } catch (e) {
+      if ((e as Error).name === "AbortError") throw e;
+    }
+  }
   const d = await call("search", { q }, signal);
   return { items: items(d), cursor: str(d.cursor) };
 }

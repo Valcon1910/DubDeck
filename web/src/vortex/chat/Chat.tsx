@@ -394,6 +394,7 @@ function Thread({ c, onInfo }: { c: Conversation; onInfo: () => void }) {
             {c.kind === "group" ? `${c.members.length} ${c.members.length === 1 ? "member" : "members"}` : lastSeen(profiles.get(other!))}
           </span>
         </span>
+        <CallButton conversationId={c.id} audio />
         <CallButton conversationId={c.id} />
         {c.kind === "group" && <button type="button" className="vx-btn vx-btn-ghost vx-btn-sm" onClick={onInfo}>Group info</button>}
       </header>
@@ -940,7 +941,7 @@ function PartyInvite({ code }: { code: string }) {
 }
 
 /** Starts a video call in this chat (or joins the one going on). */
-function CallButton({ conversationId }: { conversationId: string }) {
+function CallButton({ conversationId, audio = false }: { conversationId: string; audio?: boolean }) {
   const chat = useChat();
   const call = useCall();
   const off = useMaintenance().has("calls") && !chat?.owner;
@@ -953,18 +954,20 @@ function CallButton({ conversationId }: { conversationId: string }) {
     setBusy(true);
     try {
       const id = await startCall(chat.sb, conversationId);
-      await joinCall(chat.sb, chat.me, id, conversationId);
+      await joinCall(chat.sb, chat.me, id, conversationId, { audioOnly: audio });
     } catch (e) {
       alert(e instanceof Error ? e.message : "Couldn't start the call");
     } finally { setBusy(false); }
   }
   return (
     <button type="button" className="vx-icon-btn vx-chat-call" onClick={() => void go()} disabled={busy || !chat?.sb}
-      aria-label={here ? "Open the call" : "Start a video call"} title={off ? "Video calls are in maintenance" : here ? "Open the call" : "Video call"}>
+      aria-label={here ? "Open the call" : audio ? "Start an audio call" : "Start a video call"} title={off ? "Video calls are in maintenance" : here ? "Open the call" : audio ? "Audio call" : "Video call"}>
       {busy ? <span className="vx-spinner" aria-hidden="true" /> : (
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        audio ? (
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2" /></svg>
+      ) : (<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <rect x="2.5" y="6" width="13" height="12" rx="2.5" /><path d="m15.5 10.5 6-3.5v10l-6-3.5" />
-        </svg>
+        </svg>)
       )}
     </button>
   );

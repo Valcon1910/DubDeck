@@ -8,8 +8,24 @@ import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
 export interface Peer { email: string; muted: boolean; camera: boolean; tracks: string[]; stream: MediaStream; joined_at: string }
 export interface CallState {
   callId: string; conversationId: string; status: "joining" | "live" | "ended" | "error"; error?: string;
-  local: MediaStream | null; muted: boolean; camera: boolean; sharing: boolean;
+  local: MediaStream | null; muted: boolean; camera: boolean; sharing: boolean; audioOnly: boolean; quality: Quality;
   peers: Peer[]; small: boolean;
+}
+
+/** Camera quality presets. Higher ones look sharper but use more of the free monthly call data. */
+export const QUALITIES = {
+  low: { label: "Data saver · 360p", w: 640, h: 360, fps: 24, kbps: 500, warn: "" },
+  hd: { label: "HD · 720p", w: 1280, h: 720, fps: 30, kbps: 1500, warn: "" },
+  fhd: { label: "Full HD · 1080p", w: 1920, h: 1080, fps: 30, kbps: 3000,
+    warn: "Full HD uses about twice the data of 720p, so the free monthly call time runs out twice as fast. Slow connections may freeze. Use it?" },
+  max: { label: "Ultra · 1440p", w: 2560, h: 1440, fps: 30, kbps: 6000,
+    warn: "Ultra uses about 4× the data of 720p: the free monthly call time runs out 4× faster and everyone needs a fast connection and computer. Most webcams can't even do 1440p. Use it?" },
+} as const;
+export type Quality = keyof typeof QUALITIES;
+const QKEY = "vortex.callQuality";
+export function savedQuality(): Quality {
+  try { const q = localStorage.getItem(QKEY); if (q && q in QUALITIES) return q as Quality; } catch { /* */ }
+  return "hd";
 }
 
 let state: CallState | null = null;
@@ -55,15 +71,18 @@ export async function startCall(client: SupabaseClient, conversationId: string):
   return callId;
 }
 
-export async function joinCall(client: SupabaseClient, myEmail: string, callId: string, conversationId: string, opts: { camera?: boolean } = {}) {
+export async function joinCall(client: SupabaseClient, myEmail: string, callId: string, conversationId: string, opts: { camera?: boolean; audioOnly?: boolean } = {}) {
   if (state && state.status !== "ended") { if (state.callId === callId) { set({ small: false }); return; } await leaveCall(); }
   sb = client; me = myEmail;
   mids.clear(); pulled.clear(); streams.clear();
-  set({ callId, conversationId, status: "joining", local: null, muted: false, camera: opts.camera !== false, sharing: false, peers: [], small: false });
+  const quality = savedQuality(), Q = QUALITIES[quality];
+  const audioOnly = !!opts.audioOnly;
+  set({ callId, conversationId, status: "joining", local: null, muted: false, camera: !audioOnly && opts.camera !== false, sharing: false, peers: [], small: false, audioOnly, quality });
   try {
-    const local = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true },
-      video: { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 24 } },
+    const audio0 = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+    const local = audioOnly ? await navigator.mediaDevices.getUserMedia({ audio: audio0 }) : await navigator.mediaDevices.getUserMedia({
+      audio: audio0,
+      video: { width: { ideal: Q.w }, height: { ideal: Q.h }, frameRate: { ideal: Q.fps } },
     }).catch(() => navigator.mediaDevices.getUserMedia({ audio: true }));
     camTrack = local.getVideoTracks()[0] ?? null;
     if (camTrack && opts.camera === false) camTrack.enabled = false;
@@ -83,7 +102,7 @@ export async function joinCall(client: SupabaseClient, myEmail: string, callId: 
     // Send: one transceiver for the mic, one for the camera (even if off, so turning it on needs no new track).
     const audio = local.getAudioTracks()[0];
     const tA = pc.addTransceiver(audio, { direction: "sendonly" });
-    const tV = camTrack ? pc.addTransceiver(camTrack, { direction: "sendonly", sendEncodings: [{ maxBitrate: 450_000 }] }) : null;
+    const tV = camTrack ? pc.addTransceiver(camTrack, { direction: "sendonly", sendEncodings: [{ maxBitrate: Q.kbps * 1000 }] }) : null;
     videoSender = tV?.sender ?? null;
     await serial(async () => {
       await pc!.setLocalDescription(await pc!.createOffer());
@@ -97,7 +116,7 @@ export async function joinCall(client: SupabaseClient, myEmail: string, callId: 
       .on("postgres_changes", { event: "*", schema: "public", table: "call_members", filter: `call_id=eq.${callId}` }, () => void loadMembers())
       .subscribe();
     await loadMembers();
-    pingTimer = window.setInterval(() => { void fn({ action: "ping", callId, muted: state?.muted, camera: state?.camera }).then((r) => { if ((r as { gone?: boolean }).gone) void leaveCall(); }).catch(() => {}); void loadMembers(); }, 30_000);
+    pingTimer = window.setInterval(() => { void fn({ action: "ping", callId, muted: state?.muted, camera: state?.camera, kbps: state ? QUALITIES[state.quality].kbps : undefined }).then((r) => { const g = r as { gone?: boolean; limit?: string }; if (g.limit) endWith(g.limit); else if (g.gone) void leaveCall(); }).catch(() => {}); void loadMembers(); }, 30_000);
   } catch (e) {
     set({ status: "error", error: e instanceof Error ? e.message : "Couldn't join the call" });
     cleanup();
@@ -167,7 +186,7 @@ export async function toggleShare() {
     void fn({ action: "ping", callId: state.callId, muted: state.muted, camera: camBefore }).catch(() => {});
     return;
   }
-  const screen = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 15 }, audio: false }).catch(() => null);
+  const screen = await navigator.mediaDevices.getDisplayMedia({ video: { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 15 } }, audio: false }).catch(() => null);
   const track = screen?.getVideoTracks()[0];
   if (!track) return;
   screenTrack = track; camBefore = state.camera;
@@ -175,6 +194,20 @@ export async function toggleShare() {
   await videoSender.replaceTrack(track);
   set({ sharing: true, camera: true, local: new MediaStream([...(state.local?.getAudioTracks() ?? []), track]) });
   void fn({ action: "ping", callId: state.callId, muted: state.muted, camera: true }).catch(() => {});
+}
+
+/** Changes the camera quality during a call (and for next time). */
+export async function setQuality(quality: Quality) {
+  try { localStorage.setItem(QKEY, quality); } catch { /* */ }
+  if (!state) return;
+  const Q = QUALITIES[quality];
+  set({ quality });
+  await camTrack?.applyConstraints({ width: { ideal: Q.w }, height: { ideal: Q.h }, frameRate: { ideal: Q.fps } }).catch(() => {});
+  if (videoSender) {
+    const p = videoSender.getParameters();
+    if (p.encodings?.[0]) { p.encodings[0].maxBitrate = Q.kbps * 1000; await videoSender.setParameters(p).catch(() => {}); }
+  }
+  void fn({ action: "ping", callId: state.callId, muted: state.muted, camera: state.camera, kbps: Q.kbps }).catch(() => {});
 }
 
 export const setSmall = (small: boolean) => { if (state) set({ small }); };
@@ -187,6 +220,13 @@ function cleanup() {
   state?.local?.getTracks().forEach((t) => t.stop());
   camTrack?.stop(); camTrack = null; videoSender = null;
   screenTrack?.stop(); screenTrack = null;
+}
+
+/** The call was ended for everyone (e.g. out of free data): show why. */
+function endWith(message: string) {
+  if (!state) return;
+  cleanup();
+  set({ status: "error", error: message, peers: [], local: null });
 }
 
 export async function leaveCall() {

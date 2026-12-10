@@ -1,5 +1,5 @@
 // Every download you asked for, for the whole site: runs several at once, keeps
-// going while you're on other pages (the card top right), and is listed in the
+// going while you're on other pages, and is listed in the
 // bell's Notifications with its link for 7 days. Kept in this browser.
 import { useSyncExternalStore } from "react";
 import { cancelJob, jobStatus, markAwake, startJob, wake } from "./backend";
@@ -89,6 +89,7 @@ async function follow(id: string) {
 export function startDownload(videoId: string, title: string, preset: Preset): string {
   const id = crypto.randomUUID();
   commit([{ id, videoId, title, preset, created: Date.now(), status: "waking", progress: null, stage: "Starting", engine: "render", seen: true }, ...list]);
+  window.dispatchEvent(new Event("vx-open-notes"));  // show it in the bell's Notifications
   void (async () => {
     if (isOff("render")) { needBackup(id, "Vortex's download server is in maintenance."); return; }
     try {

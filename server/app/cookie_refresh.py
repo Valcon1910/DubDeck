@@ -26,24 +26,13 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+from . import ram
+
 log = logging.getLogger("dubdeck.cookies")
 
 KEEP = ("youtube.com", "google.com")
-gate = asyncio.Lock()          # held while Chromium runs: no new yt-dlp
-_running = 0                   # yt-dlp downloads running right now
+gate = asyncio.Lock()          # one refresh at a time
 _last_ok = 0.0
-
-
-async def start_download() -> None:
-    """Before each yt-dlp run: waits while a refresh is going, then counts it."""
-    global _running
-    async with gate:
-        _running += 1
-
-
-def end_download() -> None:
-    global _running
-    _running = max(0, _running - 1)
 
 
 def _read(path: Path) -> list[dict[str, Any]]:
@@ -100,19 +89,19 @@ def _page_ws(port: int) -> str | None:
     return None
 
 
-async def refresh(cookie_file: Path, proxy: str | None, wait_for_others: float = 300) -> bool:
+async def refresh(cookie_file: Path, proxy: str | None) -> bool:
     """True when fresh cookies were saved to cookie_file."""
     global _last_ok
     chromium = shutil.which("chromium") or shutil.which("chromium-browser")
     if not chromium or not cookie_file.is_file():
         return False
-    async with gate:
+    if time.time() - _last_ok < 120:
+        return True
+    # Waits until the server has room for the browser (downloads queue behind it).
+    async with gate, ram.need(ram.BROWSER):
         # Several downloads can fail at once: one refresh serves them all.
         if time.time() - _last_ok < 120:
             return True
-        end = time.monotonic() + wait_for_others
-        while _running > 0 and time.monotonic() < end:
-            await asyncio.sleep(2)
         cookies = _read(cookie_file)
         if not cookies:
             return False

@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useChat, displayName } from "../chat/store";
 import { Avatar } from "../Settings";
-import { leaveCall, setSmall, toggleCamera, toggleMute, toggleShare, useCall } from "./session";
+import { leaveCall, QUALITIES, setQuality, setSmall, toggleCamera, toggleMute, toggleShare, useCall, type Quality } from "./session";
 
 // -- icons (24×24, stroke = currentColor) ---------------------------------
 const I = ({ children }: { children: ReactNode }) => (
@@ -78,7 +78,7 @@ export function CallView() {
   if (call.status === "error") {
     return (
       <div className="vx-call vx-call-small" role="alert">
-        <p><strong>Call problem</strong><br /><span className="vx-muted vx-small">{call.error}</span></p>
+        <p><strong>{call.error?.includes("free data") ? "Call ended" : "Call problem"}</strong><br /><span className="vx-muted vx-small">{call.error}</span></p>
         <button type="button" className="vx-btn vx-btn-sm" onClick={() => void leaveCall()}>Close</button>
       </div>
     );
@@ -104,12 +104,18 @@ export function CallView() {
   const bar = (
     <div className="vx-call-bar">
       <button type="button" className={`vx-call-btn ${call.muted ? "off" : ""}`} onClick={toggleMute} aria-pressed={call.muted} aria-label={call.muted ? "Unmute" : "Mute"} title={call.muted ? "Unmute" : "Mute"}>{call.muted ? <MicOff /> : <Mic />}</button>
-      <button type="button" className={`vx-call-btn ${call.camera ? "" : "off"}`} onClick={toggleCamera} disabled={call.sharing} aria-pressed={!call.camera} aria-label={call.camera ? "Turn camera off" : "Turn camera on"} title={call.camera ? "Turn camera off" : "Turn camera on"}>{call.camera ? <Cam /> : <CamOff />}</button>
-      {"getDisplayMedia" in (navigator.mediaDevices ?? {}) && !inPip && (
+      {!call.audioOnly && (<button type="button" className={`vx-call-btn ${call.camera ? "" : "off"}`} onClick={toggleCamera} disabled={call.sharing} aria-pressed={!call.camera} aria-label={call.camera ? "Turn camera off" : "Turn camera on"} title={call.camera ? "Turn camera off" : "Turn camera on"}>{call.camera ? <Cam /> : <CamOff />}</button>)}
+      {!call.audioOnly && "getDisplayMedia" in (navigator.mediaDevices ?? {}) && !inPip && (
         <button type="button" className={`vx-call-btn ${call.sharing ? "on" : ""}`} onClick={() => void toggleShare()} aria-pressed={call.sharing} aria-label={call.sharing ? "Stop sharing" : "Share your screen"} title={call.sharing ? "Stop sharing" : "Share your screen"}><Screen /></button>
       )}
       {docPip() && !inPip && (
         <button type="button" className="vx-call-btn" onClick={() => void openPip(setPip)} aria-label="Pop out" title="Pop out into a floating window"><PipIcon /></button>
+      )}
+      {!call.audioOnly && !inPip && (
+        <select className="vx-call-quality" value={call.quality} aria-label="Video quality" title="Video quality"
+          onChange={(e) => { const q = e.target.value as Quality; if (!QUALITIES[q].warn || confirm(QUALITIES[q].warn)) void setQuality(q); }}>
+          {(Object.keys(QUALITIES) as Quality[]).map((q) => <option key={q} value={q}>{QUALITIES[q].label}{QUALITIES[q].warn ? " ⚠" : ""}</option>)}
+        </select>
       )}
       <button type="button" className="vx-call-btn leave" onClick={() => void leaveCall()} aria-label="Leave the call" title="Leave the call"><Hang /></button>
     </div>

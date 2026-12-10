@@ -55,6 +55,16 @@ export async function startJob(videoId: string, title: string, p: Preset): Promi
   return made.data.id;
 }
 
+export interface FoundVideo { id: string; title: string; channelId?: string | null; channelTitle?: string | null; duration?: number | null; views?: number | null; thumb: string }
+/** Searches YouTube with yt-dlp on the server (it waits its turn when the server is busy). */
+export async function serverSearch(q: string, signal?: AbortSignal): Promise<FoundVideo[]> {
+  if (!(await wake(signal, () => {}))) throw new Error("The download server didn't answer.");
+  const res = await fetch(`./api/vx/search?q=${encodeURIComponent(q)}`, { signal, cache: "no-store" });
+  const data = await res.json().catch(() => null) as { items?: FoundVideo[]; error?: { message?: string } } | null;
+  if (!res.ok || !data?.items) throw new Error(data?.error?.message ?? `Search failed (HTTP ${res.status})`);
+  return data.items;
+}
+
 /** One look at a job. null: the server forgot it (it restarted). */
 /** Asks the server to stop a download (best effort). */
 export async function cancelJob(id: string): Promise<void> {
