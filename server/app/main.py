@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .r2 import R2, r2_hint, r2_reason
-from . import ram, ytdlp
+from . import cookie_refresh, ram, ytdlp
 from .allowlist import Allowlist
 from .auth import Auth, User, api_error
 from .config import Config, load_config
@@ -330,6 +330,22 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         opts = DownloadOptions(kind=body.kind, quality=body.quality, audioFormat=body.audioFormat, noCookies=body.noCookies)
         job = s.jobs.create([JobItem(url=url, title=body.title)], [url], opts)[0]
         return {"id": job["id"]}
+
+    @app.get("/api/vx/cookies")
+    async def vx_cookies(refresh: bool = False) -> dict[str, Any]:
+        """How the bot's YouTube cookies are doing (names only, never values)."""
+        if refresh and ytdlp.has_cookies(cfg):
+            await cookie_refresh.refresh(ytdlp.cookie_copy(cfg), ytdlp.WARP_PROXY if ytdlp.warp_up() else None)
+        names: list[str] = []
+        if ytdlp.has_cookies(cfg):
+            try:
+                names = sorted({line.split("\t")[5] for line in ytdlp.cookie_copy(cfg).read_text().splitlines()
+                                if line.count("\t") >= 6 and not line.startswith("# ")})
+            except OSError:
+                pass
+        signed_in = any(n in names for n in ("SID", "__Secure-3PSID", "LOGIN_INFO"))
+        return {"hasCookies": ytdlp.has_cookies(cfg), "signedIn": signed_in, "count": len(names),
+                "lastRefresh": cookie_refresh.status, "warp": ytdlp.warp_up()}
 
     @app.get("/api/vx/search")
     async def vx_search(q: str, n: int = 20) -> dict[str, Any]:

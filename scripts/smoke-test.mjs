@@ -33,6 +33,12 @@ async function downloader() {
   if (probe.status !== 404) return bad("Downloader: new routes", `HTTP ${probe.status} (Render may still be deploying the update)`);
   ok("Downloader: new routes deployed");
   {
+    const r = await fetch(`https://${host}/api/vx/cookies?refresh=true`, { headers: h }).catch(() => null);
+    const d = r ? await r.json().catch(() => null) : null;
+    if (d) (d.signedIn ? ok : bad)("Cookies", `${d.hasCookies ? `${d.count} cookies, ${d.signedIn ? "signed in" : "NOT signed in"}` : "no cookies file"} · auto refresh: ${d.lastRefresh?.result} · ${d.warp ? "via warp" : "direct"}`);
+    else bad("Cookies", `HTTP ${r?.status ?? "no answer"}`);
+  }
+  {
     const t = Date.now();
     const r = await fetch(`https://${host}/api/vx/search?q=${encodeURIComponent("me at the zoo")}`, { headers: h }).catch(() => null);
     const d = r ? await r.json().catch(() => null) : null;

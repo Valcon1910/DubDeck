@@ -32,6 +32,12 @@ log = logging.getLogger("dubdeck.cookies")
 
 KEEP = ("youtube.com", "google.com")
 gate = asyncio.Lock()          # one refresh at a time
+# What the last refresh did (no cookie values: safe to show).
+status: dict[str, Any] = {"result": "never ran", "at": None}
+
+
+def _note(result: str) -> None:
+    status.update(result=result, at=time.time())
 _last_ok = 0.0
 
 
@@ -94,6 +100,7 @@ async def refresh(cookie_file: Path, proxy: str | None) -> bool:
     global _last_ok
     chromium = shutil.which("chromium") or shutil.which("chromium-browser")
     if not chromium or not cookie_file.is_file():
+        _note("no browser installed" if not chromium else "no cookies file")
         return False
     if time.time() - _last_ok < 120:
         return True
@@ -104,6 +111,7 @@ async def refresh(cookie_file: Path, proxy: str | None) -> bool:
             return True
         cookies = _read(cookie_file)
         if not cookies:
+            _note("cookies file has no YouTube cookies")
             return False
         import websockets  # comes with uvicorn[standard]
 
@@ -130,6 +138,7 @@ async def refresh(cookie_file: Path, proxy: str | None) -> bool:
                 await asyncio.sleep(0.5)
             if not ws_url:
                 log.warning("cookie refresh: chromium didn't start")
+                _note("browser didn't start")
                 return False
             async with websockets.connect(ws_url, max_size=None) as ws:
                 n = 0
@@ -150,13 +159,16 @@ async def refresh(cookie_file: Path, proxy: str | None) -> bool:
                 got = (await cdp("Network.getAllCookies")).get("cookies") or []
             if not any(c.get("name") in ("SID", "__Secure-3PSID", "LOGIN_INFO") for c in got):
                 log.warning("cookie refresh: no signed-in cookies came back")
+                _note(f"YouTube signed the bot out ({len(got)} cookies came back, none signed in): make new cookies on the Mac")
                 return False
             _write(cookie_file, got)
             _last_ok = time.time()
             log.info("cookie refresh: saved %d cookies", len(got))
+            _note(f"saved {len(got)} fresh cookies")
             return True
         except Exception as exc:  # never break a download over this
             log.warning("cookie refresh failed: %s", exc)
+            _note(f"failed: {type(exc).__name__}")
             return False
         finally:
             if proc.returncode is None:
