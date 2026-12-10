@@ -68,7 +68,7 @@ def warp_up() -> bool:
         return False
 
 
-def base_args(cfg: Config) -> list[str]:
+def base_args(cfg: Config, cookies: bool = True) -> list[str]:
     args = [
         sys.executable, "-m", "yt_dlp",
         "--ignore-config", "--no-exec", "--no-batch-file",
@@ -81,7 +81,7 @@ def base_args(cfg: Config) -> list[str]:
         args += ["--extractor-args", "youtube:player_client=default,mweb,tv,web_embedded"]
     if warp_up():
         args += ["--proxy", WARP_PROXY]
-    if cfg.cookies_file and Path(cfg.cookies_file).is_file():
+    if cookies and cfg.cookies_file and Path(cfg.cookies_file).is_file():
         args += ["--cookies", str(_writable_cookies(cfg.cookies_file))]
     return args
 
@@ -109,7 +109,7 @@ def video_sort(opts: DownloadOptions) -> str:
 
 
 def download_args(cfg: Config, opts: DownloadOptions, url: str, work: Path) -> list[str]:
-    args = base_args(cfg) + [
+    args = base_args(cfg, cookies=not opts.noCookies) + [
         "--no-playlist", "--no-mtime", "--continue", "--newline", "--progress",
         "--concurrent-fragments", "4",
         "--progress-template", PROGRESS_TEMPLATE,

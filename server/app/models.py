@@ -70,6 +70,7 @@ class DownloadOptions(PresetOptions):
     trimStart: str | None = Field(default=None, max_length=16)
     trimEnd: str | None = Field(default=None, max_length=16)
     tags: Tags | None = None
+    noCookies: bool = False  # test switch: skip the cookies file for this download
 
     @model_validator(mode="after")
     def _trim(self) -> "DownloadOptions":
@@ -221,3 +222,4 @@ class VxJob(Strict):
     kind: Literal["video", "audio"] = "video"
     quality: Quality = "best"
     audioFormat: AudioFormat = "mp3"
+    noCookies: bool = False

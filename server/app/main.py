@@ -326,7 +326,7 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     @app.post("/api/vx/jobs")
     async def vx_create(body: VxJob) -> dict[str, Any]:
         url = clean_url(body.url)
-        opts = DownloadOptions(kind=body.kind, quality=body.quality, audioFormat=body.audioFormat)
+        opts = DownloadOptions(kind=body.kind, quality=body.quality, audioFormat=body.audioFormat, noCookies=body.noCookies)
         job = s.jobs.create([JobItem(url=url, title=body.title)], [url], opts)[0]
         return {"id": job["id"]}
 
