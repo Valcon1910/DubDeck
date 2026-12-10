@@ -35,6 +35,8 @@ const pulled = new Set<string>();
 const streams = new Map<string, MediaStream>();
 let videoSender: RTCRtpSender | null = null;
 let camTrack: MediaStreamTrack | null = null;
+let screenTrack: MediaStreamTrack | null = null;
+let camBefore = true;
 
 async function fn<T = Record<string, unknown>>(body: Record<string, unknown>): Promise<T> {
   const { data, error } = await sb!.functions.invoke("vortex-call", { body });
@@ -156,13 +158,19 @@ export function toggleCamera() {
 export async function toggleShare() {
   if (!state || !videoSender) return;
   if (state.sharing) {
+    // Stop the screen capture itself, so the browser's "sharing" indicator goes away.
+    const t = screenTrack; screenTrack = null;
+    t?.stop();
     await videoSender.replaceTrack(camTrack);
-    set({ sharing: false, local: new MediaStream([...(state.local?.getAudioTracks() ?? []), ...(camTrack ? [camTrack] : [])]) });
+    if (camTrack) camTrack.enabled = camBefore;
+    set({ sharing: false, camera: camBefore, local: new MediaStream([...(state.local?.getAudioTracks() ?? []), ...(camTrack ? [camTrack] : [])]) });
+    void fn({ action: "ping", callId: state.callId, muted: state.muted, camera: camBefore }).catch(() => {});
     return;
   }
   const screen = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 15 }, audio: false }).catch(() => null);
   const track = screen?.getVideoTracks()[0];
   if (!track) return;
+  screenTrack = track; camBefore = state.camera;
   track.onended = () => { if (state?.sharing) void toggleShare(); };
   await videoSender.replaceTrack(track);
   set({ sharing: true, camera: true, local: new MediaStream([...(state.local?.getAudioTracks() ?? []), track]) });
@@ -178,6 +186,7 @@ function cleanup() {
   pc?.close(); pc = null;
   state?.local?.getTracks().forEach((t) => t.stop());
   camTrack?.stop(); camTrack = null; videoSender = null;
+  screenTrack?.stop(); screenTrack = null;
 }
 
 export async function leaveCall() {
