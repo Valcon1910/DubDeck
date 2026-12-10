@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from . import ram
+from .ytdlp import expendable
 
 log = logging.getLogger("dubdeck.cookies")
 
@@ -128,7 +129,8 @@ async def refresh(cookie_file: Path, proxy: str | None) -> bool:
         if proxy:
             args.insert(-1, f"--proxy-server={proxy}")
         proc = await asyncio.create_subprocess_exec(*args, stdout=asyncio.subprocess.DEVNULL,
-                                                    stderr=asyncio.subprocess.DEVNULL)
+                                                    stderr=asyncio.subprocess.DEVNULL,
+                                                    preexec_fn=expendable)
         try:
             ws_url = None
             for _ in range(40):
