@@ -1133,7 +1133,9 @@ html[data-gaming="on"] img, html[data-gaming="on"] a { -webkit-user-drag: none; 
 .vx-call-small { inset: auto 12px 12px auto; width: min(320px, calc(100vw - 24px)); border-radius: 16px; box-shadow: 0 12px 34px rgb(0 0 0 / .35); padding-bottom: 8px; }
 .vx-call-small p { margin: 12px 14px; }
 .vx-call-head { display: flex; align-items: center; gap: 8px; padding: 10px 14px; }
-.vx-call-head .vx-icon-btn { color: #fff; }
+.vx-call-head .vx-icon-btn { color: #fff; background: rgb(255 255 255 / .1); border: 0; width: 36px; height: 36px; border-radius: 10px; display: inline-grid; place-items: center; }
+.vx-call-head .vx-icon-btn:hover { background: rgb(255 255 255 / .18); }
+.vx-call-head .vx-icon-btn svg { width: 18px; height: 18px; }
 .vx-call-title { all: unset; flex: 1; cursor: pointer; font-weight: 600; font-size: 14px; display: flex; align-items: center; gap: 8px; }
 .vx-call-dot { width: 9px; height: 9px; border-radius: 50%; background: #2fd17a; box-shadow: 0 0 0 4px rgb(47 209 122 / .25); }
 .vx-call-grid { flex: 1; display: grid; gap: 8px; padding: 0 12px; min-height: 0; grid-auto-rows: minmax(0, 1fr); }
