@@ -56,6 +56,11 @@ export async function startJob(videoId: string, title: string, p: Preset): Promi
 }
 
 /** One look at a job. null: the server forgot it (it restarted). */
+/** Asks the server to stop a download (best effort). */
+export async function cancelJob(id: string): Promise<void> {
+  await api(`jobs/${encodeURIComponent(id)}/cancel`, { method: "POST" }).catch(() => {});
+}
+
 export async function jobStatus(id: string): Promise<Job | null> {
   const j = await api<Job>(`jobs/${id}`);
   if (j.status === 404) return null;

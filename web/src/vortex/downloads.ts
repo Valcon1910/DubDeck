@@ -2,7 +2,7 @@
 // going while you're on other pages (the card top right), and is listed in the
 // bell's Notifications with its link for 7 days. Kept in this browser.
 import { useSyncExternalStore } from "react";
-import { jobStatus, markAwake, startJob, wake } from "./backend";
+import { cancelJob, jobStatus, markAwake, startJob, wake } from "./backend";
 import { isOff } from "./maintenance";
 import { prepareServer, type Preset } from "./youtube";
 
@@ -36,6 +36,9 @@ const patch = (id: string, p: Partial<Dl>) => commit(list.map((d) => (d.id === i
 const get = (id: string) => list.find((d) => d.id === id);
 const sub = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };
 const snap = () => list;
+/** Downloads you canceled (so a step still in flight doesn't bring them back). */
+const canceled = new Set<string>();
+const aborts = new Map<string, AbortController>();
 export function useDownloads(): Dl[] { return useSyncExternalStore(sub, snap, snap); }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -65,8 +68,10 @@ async function follow(id: string) {
     const d = get(id);
     if (!d?.jobId || !isActive(d)) return;
     await sleep(3500);
+    if (canceled.has(id)) return;
     let job;
     try { job = await jobStatus(d.jobId); } catch { if (++misses > 6) break; continue; }
+    if (canceled.has(id)) return;
     if (job === null) { needBackup(id, "The download server restarted and lost this download."); return; }
     misses = 0;
     if (job.status === "completed" && job.link) { finish(id, job.link, job.expiresAt, !!job.kept, "render"); return; }
@@ -89,10 +94,13 @@ export function startDownload(videoId: string, title: string, preset: Preset): s
     try {
       if (!(await wake(undefined, () => patch(id, { stage: "Waking up the server" })))) throw new Error("The download server didn't answer.");
       markAwake();
+      if (canceled.has(id)) return;
       const jobId = await startJob(videoId, title, preset);
+      if (canceled.has(id)) { void cancelJob(jobId); return; }
       patch(id, { jobId, status: "queued", stage: "Preparing" });
       await follow(id);
     } catch (e) {
+      if (canceled.has(id)) return;
       needBackup(id, e instanceof Error ? e.message : "The download server didn't work.");
     }
   })();
@@ -105,15 +113,27 @@ export async function backupRapid(id: string) {
   if (!d?.preset.server) return;
   patch(id, { status: "working", engine: "rapidapi", progress: 0, stage: "Preparing (RapidAPI)", error: undefined });
   try {
-    const url = await prepareServer(d.videoId, d.preset.server, (x) => patch(id, { progress: x }));
+    const ac = new AbortController(); aborts.set(id, ac);
+    const url = await prepareServer(d.videoId, d.preset.server, (x) => patch(id, { progress: x }), ac.signal);
+    if (canceled.has(id)) return;
     // RapidAPI's links last a few hours, not 7 days.
     finish(id, url, Math.floor((Date.now() + 3 * 3600_000) / 1000), false, "rapidapi");
   } catch (e) {
+    if (canceled.has(id)) return;
     patch(id, { status: "failed", stage: "Failed", error: e instanceof Error ? e.message : "The backup downloader didn't work.", seen: false });
-  }
+  } finally { aborts.delete(id); }
 }
 
 export function decline(id: string) { patch(id, { status: "failed", stage: "Failed", error: "Not downloaded (backup declined).", seen: true }); }
+/** Stops a running download (on the server too) and takes it off the list. */
+export function cancel(id: string) {
+  const d = get(id);
+  if (!d) return;
+  canceled.add(id);
+  aborts.get(id)?.abort();
+  if (d.jobId && d.engine === "render") void cancelJob(d.jobId);
+  remove(id);
+}
 export function remove(id: string) { commit(list.filter((d) => d.id !== id)); }
 export function markSeen() { if (list.some((d) => !d.seen && !isActive(d) && d.status !== "backup?")) commit(list.map((d) => (isActive(d) || d.status === "backup?" ? d : { ...d, seen: true }))); }
 export function clearFinished() { commit(list.filter((d) => isActive(d) || d.status === "backup?")); }
