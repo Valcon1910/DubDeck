@@ -46,13 +46,17 @@ def refresh():
         set_state(status="working", step="Reading cookies from the Vortex browser profile", error=None)
         with tempfile.TemporaryDirectory() as d:
             raw = Path(d) / "all.txt"
+            # Read the cookies straight from the browser's files, without
+            # opening YouTube: any visit makes YouTube replace the sign-in cookies.
+            name, _, profile = CFG["browser"].partition(":")
             p = subprocess.run(
-                [str(HOME / "venv/bin/yt-dlp"), "--cookies-from-browser", CFG["browser"],
-                 "--cookies", str(raw), "--skip-download", "--no-warnings", "-q",
-                 "https://www.youtube.com/watch?v=jNQXAC9IVRw"],
+                [str(HOME / "venv/bin/python"), "-c",
+                 "import sys; from yt_dlp.cookies import extract_cookies_from_browser as x;"
+                 "x(sys.argv[1], sys.argv[2] or None).save(sys.argv[3], ignore_discard=True, ignore_expires=True)",
+                 name, profile, str(raw)],
                 capture_output=True, text=True, timeout=180)
             if not raw.exists():
-                raise RuntimeError("yt-dlp couldn't read the browser: " + (p.stderr.strip()[-300:] or "no output"))
+                raise RuntimeError("Couldn't read the browser: " + (p.stderr.strip()[-300:] or "no output"))
             lines = ["# Netscape HTTP Cookie File"]
             for ln in raw.read_text().splitlines():
                 host = ln.split("\t", 1)[0].removeprefix("#HttpOnly_")
