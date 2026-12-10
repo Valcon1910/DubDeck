@@ -961,7 +961,11 @@ function CallButton({ conversationId }: { conversationId: string }) {
   return (
     <button type="button" className="vx-icon-btn vx-chat-call" onClick={() => void go()} disabled={busy || !chat?.sb}
       aria-label={here ? "Open the call" : "Start a video call"} title={off ? "Video calls are in maintenance" : here ? "Open the call" : "Video call"}>
-      {busy ? <span className="vx-spinner" aria-hidden="true" /> : "📹"}
+      {busy ? <span className="vx-spinner" aria-hidden="true" /> : (
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <rect x="2.5" y="6" width="13" height="12" rx="2.5" /><path d="m15.5 10.5 6-3.5v10l-6-3.5" />
+        </svg>
+      )}
     </button>
   );
 }
