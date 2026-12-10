@@ -4,11 +4,12 @@
 // Supabase function does the talking to Cloudflare.
 import { useSyncExternalStore } from "react";
 import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
+import { isEditor } from "../admins";
 
 export interface Peer { email: string; muted: boolean; camera: boolean; tracks: string[]; stream: MediaStream; joined_at: string }
 export interface CallState {
   callId: string; conversationId: string; status: "joining" | "live" | "ended" | "error"; error?: string;
-  local: MediaStream | null; muted: boolean; camera: boolean; sharing: boolean; audioOnly: boolean; quality: Quality;
+  local: MediaStream | null; muted: boolean; camera: boolean; sharing: boolean; audioOnly: boolean; quality: Quality; group: boolean;
   peers: Peer[]; small: boolean;
 }
 
@@ -23,6 +24,16 @@ export const QUALITIES = {
 } as const;
 export type Quality = keyof typeof QUALITIES;
 const QKEY = "vortex.callQuality";
+/**
+ * Which qualities you may pick: admins any of them in any call; everyone else
+ * up to 1080p in a one-to-one call, and up to 720p in a group call.
+ */
+export function allowedQualities(me: string, group: boolean): Quality[] {
+  if (isEditor(me)) return ["low", "hd", "fhd", "max"];
+  return group ? ["low", "hd"] : ["low", "hd", "fhd"];
+}
+const best = (q: Quality, ok: Quality[]): Quality => (ok.includes(q) ? q : ok.includes("hd") ? "hd" : ok[ok.length - 1]);
+
 export function savedQuality(): Quality {
   try { const q = localStorage.getItem(QKEY); if (q && q in QUALITIES) return q as Quality; } catch { /* */ }
   return "hd";
@@ -75,9 +86,13 @@ export async function joinCall(client: SupabaseClient, myEmail: string, callId: 
   if (state && state.status !== "ended") { if (state.callId === callId) { set({ small: false }); return; } await leaveCall(); }
   sb = client; me = myEmail;
   mids.clear(); pulled.clear(); streams.clear();
-  const quality = savedQuality(), Q = QUALITIES[quality];
   const audioOnly = !!opts.audioOnly;
-  set({ callId, conversationId, status: "joining", local: null, muted: false, camera: !audioOnly && opts.camera !== false, sharing: false, peers: [], small: false, audioOnly, quality });
+  // A group call is one in a chat with more than two people.
+  const { count } = await client.from("participants").select("email", { count: "exact", head: true }).eq("conversation_id", conversationId);
+  const group = (count ?? 2) > 2;
+  const quality = best(savedQuality(), allowedQualities(myEmail, group)), Q = QUALITIES[quality];
+  sentQ = quality;
+  set({ callId, conversationId, status: "joining", local: null, muted: false, camera: !audioOnly && opts.camera !== false, sharing: false, peers: [], small: false, audioOnly, quality, group });
   try {
     const audio0 = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
     const local = audioOnly ? await navigator.mediaDevices.getUserMedia({ audio: audio0 }) : await navigator.mediaDevices.getUserMedia({
@@ -111,12 +126,13 @@ export async function joinCall(client: SupabaseClient, myEmail: string, callId: 
       await pc!.setRemoteDescription(answer);
     });
     set({ status: "live" });
+    watchSpeaking(local);
     // Who's in the call, live.
     channel = sb.channel(`call-${callId}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "call_members", filter: `call_id=eq.${callId}` }, () => void loadMembers())
       .subscribe();
     await loadMembers();
-    pingTimer = window.setInterval(() => { void fn({ action: "ping", callId, muted: state?.muted, camera: state?.camera, kbps: state ? QUALITIES[state.quality].kbps : undefined }).then((r) => { const g = r as { gone?: boolean; limit?: string }; if (g.limit) endWith(g.limit); else if (g.gone) void leaveCall(); }).catch(() => {}); void loadMembers(); }, 30_000);
+    pingTimer = window.setInterval(() => { void fn({ action: "ping", callId, muted: state?.muted, camera: state?.camera, kbps: state ? QUALITIES[sentQ].kbps : undefined }).then((r) => { const g = r as { gone?: boolean; limit?: string }; if (g.limit) endWith(g.limit); else if (g.gone) void leaveCall(); }).catch(() => {}); void loadMembers(); }, 30_000);
   } catch (e) {
     set({ status: "error", error: e instanceof Error ? e.message : "Couldn't join the call" });
     cleanup();
@@ -196,12 +212,12 @@ export async function toggleShare() {
   void fn({ action: "ping", callId: state.callId, muted: state.muted, camera: true }).catch(() => {});
 }
 
-/** Changes the camera quality during a call (and for next time). */
-export async function setQuality(quality: Quality) {
-  try { localStorage.setItem(QKEY, quality); } catch { /* */ }
-  if (!state) return;
-  const Q = QUALITIES[quality];
-  set({ quality });
+/** What the camera is sending right now (lower than the pick while you're quiet in a big call). */
+let sentQ: Quality = "hd";
+async function sendAs(q: Quality) {
+  if (!state || q === sentQ) return;
+  sentQ = q;
+  const Q = QUALITIES[q];
   await camTrack?.applyConstraints({ width: { ideal: Q.w }, height: { ideal: Q.h }, frameRate: { ideal: Q.fps } }).catch(() => {});
   if (videoSender) {
     const p = videoSender.getParameters();
@@ -210,9 +226,51 @@ export async function setQuality(quality: Quality) {
   void fn({ action: "ping", callId: state.callId, muted: state.muted, camera: state.camera, kbps: Q.kbps }).catch(() => {});
 }
 
+/** Changes the camera quality during a call (and for next time), within what's allowed here. */
+export async function setQuality(quality: Quality) {
+  if (state && !allowedQualities(me, state.group).includes(quality)) return;
+  try { localStorage.setItem(QKEY, quality); } catch { /* */ }
+  if (!state) return;
+  set({ quality });
+  await sendAs(quality);
+  checkQuiet();
+}
+
+// In calls of more than 4 people, your video drops to 360p after 30 s without talking.
+const QUIET_MS = 30_000;
+let lastSpoke = Date.now();
+let audioCtx: AudioContext | null = null;
+let speakTimer: number | undefined;
+function watchSpeaking(local: MediaStream) {
+  const track = local.getAudioTracks()[0];
+  if (!track) return;
+  try {
+    audioCtx = new AudioContext();
+    const an = audioCtx.createAnalyser();
+    an.fftSize = 512;
+    audioCtx.createMediaStreamSource(new MediaStream([track])).connect(an);
+    const buf = new Uint8Array(an.fftSize);
+    lastSpoke = Date.now();
+    speakTimer = window.setInterval(() => {
+      an.getByteTimeDomainData(buf);
+      let sum = 0;
+      for (const v of buf) sum += (v - 128) * (v - 128);
+      if (!state?.muted && Math.sqrt(sum / buf.length) > 6) lastSpoke = Date.now();
+      checkQuiet();
+    }, 500);
+  } catch { /* no Web Audio: keep the picked quality */ }
+}
+function checkQuiet() {
+  if (!state || state.audioOnly || state.sharing) return;
+  const big = state.peers.length + 1 > 4;
+  void sendAs(big && Date.now() - lastSpoke > QUIET_MS ? "low" : state.quality);
+}
+
 export const setSmall = (small: boolean) => { if (state) set({ small }); };
 
 function cleanup() {
+  window.clearInterval(speakTimer);
+  void audioCtx?.close().catch(() => {}); audioCtx = null;
   window.clearInterval(pingTimer);
   if (channel && sb) void sb.removeChannel(channel);
   channel = null;
