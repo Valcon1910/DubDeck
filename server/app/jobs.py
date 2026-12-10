@@ -277,55 +277,61 @@ class JobManager:
         if self._handle_stop(job_id, live):
             return
 
-        # 1. download with yt-dlp
-        proc = await asyncio.create_subprocess_exec(
-            *ytdlp.download_args(self.cfg, opts, row["url"], work),
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-            env=ytdlp.child_env(self.cfg), cwd=str(work), start_new_session=True,
-            limit=1024 * 1024,
-        )
-        live.procs = [proc]
-        assert proc.stdout is not None and proc.stderr is not None
-        stderr_task = asyncio.create_task(proc.stderr.read())
-        done: dict[str, Any] | None = None
-        sizes: list[int | None] = []
-        format_ids: list[str] = []
-        seen: list[str] = []
-        live.phase, live.progress = "downloading", 0.0
-        async for raw in proc.stdout:
-            line = raw.decode("utf-8", "replace").rstrip("\n")
-            if line.startswith(ytdlp.PROGRESS_PREFIX):
-                self._on_progress(job_id, live, line[len(ytdlp.PROGRESS_PREFIX):], sizes, format_ids, seen)
-            elif line.startswith(ytdlp.PRE_PREFIX):
-                try:
-                    pre = json.loads(line[len(ytdlp.PRE_PREFIX):])
-                except json.JSONDecodeError:
-                    continue
-                reqs = pre.get("requested_formats") or []
-                format_ids = [str(f.get("format_id")) for f in reqs] or [str(pre.get("format_id"))]
-                sizes = ([f.get("filesize") or f.get("filesize_approx") for f in reqs]
-                         or [pre.get("filesize") or pre.get("filesize_approx")])
-                live.streams = len(format_ids)
-            elif line.startswith(ytdlp.POST_PREFIX):
-                live.phase, live.progress, live.speed, live.eta = "processing", None, None, None
-                self._publish(job_id)
-            elif line.startswith(ytdlp.DONE_PREFIX):
-                try:
-                    done = json.loads(line[len(ytdlp.DONE_PREFIX):])
-                except json.JSONDecodeError:
-                    pass
-        code = await proc.wait()
-        stderr = (await stderr_task).decode("utf-8", "replace")
-        live.procs = []
-        if self._handle_stop(job_id, live):
-            return
-        if code != 0 and not stderr.strip():
-            stderr = f"ERROR: yt-dlp exited with code {code}"
-        if code != 0 or not done or not done.get("filepath"):
-            self._fail(job_id, friendly(stderr) if code != 0 else
-                       FriendlyError("unknown", "yt-dlp finished without producing a file.",
-                                     stderr[-500:]))
-            return
+        # 1. download with yt-dlp. First without cookies (through Cloudflare WARP
+        # when it's up); only if YouTube asks "are you a bot" try again with them.
+        attempts = [False] + ([True] if ytdlp.has_cookies(self.cfg) and not opts.noCookies else [])
+        for with_cookies in attempts:
+            proc = await asyncio.create_subprocess_exec(
+                *ytdlp.download_args(self.cfg, opts, row["url"], work, cookies=with_cookies),
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                env=ytdlp.child_env(self.cfg), cwd=str(work), start_new_session=True,
+                limit=1024 * 1024,
+            )
+            live.procs = [proc]
+            assert proc.stdout is not None and proc.stderr is not None
+            stderr_task = asyncio.create_task(proc.stderr.read())
+            done: dict[str, Any] | None = None
+            sizes: list[int | None] = []
+            format_ids: list[str] = []
+            seen: list[str] = []
+            live.phase, live.progress = "downloading", 0.0
+            async for raw in proc.stdout:
+                line = raw.decode("utf-8", "replace").rstrip("\n")
+                if line.startswith(ytdlp.PROGRESS_PREFIX):
+                    self._on_progress(job_id, live, line[len(ytdlp.PROGRESS_PREFIX):], sizes, format_ids, seen)
+                elif line.startswith(ytdlp.PRE_PREFIX):
+                    try:
+                        pre = json.loads(line[len(ytdlp.PRE_PREFIX):])
+                    except json.JSONDecodeError:
+                        continue
+                    reqs = pre.get("requested_formats") or []
+                    format_ids = [str(f.get("format_id")) for f in reqs] or [str(pre.get("format_id"))]
+                    sizes = ([f.get("filesize") or f.get("filesize_approx") for f in reqs]
+                             or [pre.get("filesize") or pre.get("filesize_approx")])
+                    live.streams = len(format_ids)
+                elif line.startswith(ytdlp.POST_PREFIX):
+                    live.phase, live.progress, live.speed, live.eta = "processing", None, None, None
+                    self._publish(job_id)
+                elif line.startswith(ytdlp.DONE_PREFIX):
+                    try:
+                        done = json.loads(line[len(ytdlp.DONE_PREFIX):])
+                    except json.JSONDecodeError:
+                        pass
+            code = await proc.wait()
+            stderr = (await stderr_task).decode("utf-8", "replace")
+            live.procs = []
+            if self._handle_stop(job_id, live):
+                return
+            if code != 0 and not stderr.strip():
+                stderr = f"ERROR: yt-dlp exited with code {code}"
+            if code != 0 and not with_cookies and attempts[-1] and friendly(stderr).code == "bot_check":
+                continue  # YouTube asked for proof: try again with the cookies
+            if code != 0 or not done or not done.get("filepath"):
+                self._fail(job_id, friendly(stderr) if code != 0 else
+                           FriendlyError("unknown", "yt-dlp finished without producing a file.",
+                                         stderr[-500:]))
+                return
+            break
         path = Path(done["filepath"]).resolve()
         if not path.is_relative_to(work) or not path.is_file():
             self._fail(job_id, FriendlyError("internal", "The downloaded file went missing."))

@@ -68,6 +68,10 @@ def warp_up() -> bool:
         return False
 
 
+def has_cookies(cfg: Config) -> bool:
+    return bool(cfg.cookies_file and Path(cfg.cookies_file).is_file())
+
+
 def base_args(cfg: Config, cookies: bool = True) -> list[str]:
     args = [
         sys.executable, "-m", "yt_dlp",
@@ -108,8 +112,8 @@ def video_sort(opts: DownloadOptions) -> str:
     return f"{res},ext:mp4:m4a"
 
 
-def download_args(cfg: Config, opts: DownloadOptions, url: str, work: Path) -> list[str]:
-    args = base_args(cfg, cookies=not opts.noCookies) + [
+def download_args(cfg: Config, opts: DownloadOptions, url: str, work: Path, cookies: bool = False) -> list[str]:
+    args = base_args(cfg, cookies=cookies and not opts.noCookies) + [
         "--no-playlist", "--no-mtime", "--continue", "--newline", "--progress",
         "--concurrent-fragments", "4",
         "--progress-template", PROGRESS_TEMPLATE,
