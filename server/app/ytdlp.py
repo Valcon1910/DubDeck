@@ -43,6 +43,25 @@ DONE_TEMPLATE = (
 )
 
 
+def expendable() -> None:
+    """In a child process before it starts: if the server runs out of memory,
+    Linux kills this one (yt-dlp, ffmpeg, the browser, the PO token helper)
+    and never the web server itself. Inherited by everything it starts."""
+    try:
+        with open("/proc/self/oom_score_adj", "w") as f:
+            f.write("1000")
+    except OSError:
+        pass
+
+
+POT_HOME = Path("/opt/pot")
+
+
+def pot_on() -> bool:
+    """PO token helper, run only while a download needs a token (then it exits)."""
+    return os.environ.get("DUBDECK_POT") != "0" and (POT_HOME / "build" / "generate_once.js").is_file()
+
+
 def child_env(cfg: Config) -> dict[str, str]:
     """Environment for yt-dlp: a self-updated copy in ytdlp_target wins over the bundled one."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("DUBDECK_")}
@@ -50,6 +69,8 @@ def child_env(cfg: Config) -> dict[str, str]:
         env["PYTHONPATH"] = str(cfg.ytdlp_target) + os.pathsep + env.get("PYTHONPATH", "")
     env["PYTHONUNBUFFERED"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
+    # Keeps the PO token helper (node) small; it's killed after 20 s anyway.
+    env["NODE_OPTIONS"] = "--max-old-space-size=128"
     return env
 
 
@@ -84,10 +105,10 @@ def base_args(cfg: Config, cookies: bool = True) -> list[str]:
         "--socket-timeout", "30", "--retries", "10", "--fragment-retries", "10",
         "--no-colors",
     ]
-    # Optional PO token helper (bgutil, DUBDECK_POT=1). Off by default: it needs
-    # more memory than Render's free instance has; the cookies are enough.
-    if os.environ.get("DUBDECK_POT") == "1":
-        args += ["--extractor-args", "youtube:player_client=default,mweb,tv,web_embedded"]
+    # PO token (YouTube's proof the request comes from a real browser): bgutil in
+    # "script" mode starts node for one token and exits, so nothing stays in memory.
+    if pot_on():
+        args += ["--extractor-args", f"youtubepot-bgutilscript:server_home={POT_HOME}"]
     if warp_up():
         args += ["--proxy", WARP_PROXY]
     if cookies and cfg.cookies_file and Path(cfg.cookies_file).is_file():
@@ -260,7 +281,7 @@ async def preview(cfg: Config, url: str) -> dict[str, Any]:
     args = base_args(cfg) + ["-J", "--no-playlist", "--flat-playlist", "--no-warnings", "--", url]
     proc = await asyncio.create_subprocess_exec(
         *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-        env=child_env(cfg), start_new_session=True,
+        env=child_env(cfg), start_new_session=True, preexec_fn=expendable,
     )
     try:
         out, err = await asyncio.wait_for(proc.communicate(), PREVIEW_TIMEOUT)
@@ -282,7 +303,7 @@ async def search(cfg: Config, query: str, count: int = 20) -> list[dict[str, Any
     args = base_args(cfg, cookies=False) + ["-J", "--flat-playlist", "--no-warnings", "--", f"ytsearch{count}:{query}"]
     proc = await asyncio.create_subprocess_exec(
         *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-        env=child_env(cfg), start_new_session=True,
+        env=child_env(cfg), start_new_session=True, preexec_fn=expendable,
     )
     try:
         out, err = await asyncio.wait_for(proc.communicate(), PREVIEW_TIMEOUT)

@@ -15,9 +15,9 @@ from pathlib import Path
 from typing import AsyncIterator, Callable
 
 # Rough peak use of each kind of work (MB).
-DOWNLOAD = 160   # yt-dlp (+ the ffmpeg it starts to merge)
+DOWNLOAD = 300   # yt-dlp (+ the ffmpeg it merges with, + node for the PO token)
 CONVERT = 180    # ffmpeg re-encoding
-SEARCH = 90      # yt-dlp search
+SEARCH = 100     # yt-dlp search
 BROWSER = 260    # headless Chromium (cookie refresh)
 
 HEADROOM = 0.9   # use at most 90% of the limit

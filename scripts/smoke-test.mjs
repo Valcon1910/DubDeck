@@ -35,7 +35,7 @@ async function downloader() {
   {
     const r = await fetch(`https://${host}/api/vx/cookies?refresh=true`, { headers: h }).catch(() => null);
     const d = r ? await r.json().catch(() => null) : null;
-    if (d) (d.signedIn ? ok : bad)("Cookies", `${d.hasCookies ? `${d.count} cookies, ${d.signedIn ? "signed in" : "NOT signed in"}` : "no cookies file"} · auto refresh: ${d.lastRefresh?.result} · ${d.warp ? "via warp" : "direct"}`);
+    if (d) (d.signedIn ? ok : bad)("Cookies", `${d.hasCookies ? `${d.count} cookies, ${d.signedIn ? "signed in" : "NOT signed in"}` : "no cookies file"} · auto refresh: ${d.lastRefresh?.result} · ${d.warp ? "via warp" : "direct"} · PO token helper ${d.pot ? "on" : "OFF"}`);
     else bad("Cookies", `HTTP ${r?.status ?? "no answer"}`);
   }
   {

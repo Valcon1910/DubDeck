@@ -345,7 +345,7 @@ def create_app(cfg: Config | None = None) -> FastAPI:
                 pass
         signed_in = any(n in names for n in ("SID", "__Secure-3PSID", "LOGIN_INFO"))
         return {"hasCookies": ytdlp.has_cookies(cfg), "signedIn": signed_in, "count": len(names),
-                "lastRefresh": cookie_refresh.status, "warp": ytdlp.warp_up()}
+                "lastRefresh": cookie_refresh.status, "warp": ytdlp.warp_up(), "pot": ytdlp.pot_on()}
 
     @app.get("/api/vx/search")
     async def vx_search(q: str, n: int = 20) -> dict[str, Any]:

@@ -308,7 +308,7 @@ class JobManager:
                 proc = await asyncio.create_subprocess_exec(
                     *ytdlp.download_args(self.cfg, opts, row["url"], work, cookies=with_cookies),
                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-                    env=ytdlp.child_env(self.cfg), cwd=str(work), start_new_session=True,
+                    env=ytdlp.child_env(self.cfg), cwd=str(work), start_new_session=True, preexec_fn=ytdlp.expendable,
                     limit=1024 * 1024,
                 )
             except BaseException:

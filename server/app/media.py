@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from . import ytdlp
+
 import asyncio
 import base64
 import json
@@ -77,7 +79,7 @@ async def run_ffmpeg(args: list[str], duration: float | None,
                      on_progress: Callable[[float], Awaitable[None]],
                      register: Callable[[asyncio.subprocess.Process], None]) -> tuple[int, str]:
     proc = await asyncio.create_subprocess_exec(
-        *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, start_new_session=True,
+        *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, start_new_session=True, preexec_fn=ytdlp.expendable,
     )
     register(proc)
     assert proc.stdout is not None and proc.stderr is not None
