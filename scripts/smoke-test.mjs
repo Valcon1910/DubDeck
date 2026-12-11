@@ -33,9 +33,9 @@ async function downloader() {
   if (probe.status !== 404) return bad("Downloader: new routes", `HTTP ${probe.status} (Render may still be deploying the update)`);
   ok("Downloader: new routes deployed");
   {
-    const r = await fetch(`https://${host}/api/vx/cookies?refresh=true`, { headers: h }).catch(() => null);
+    const r = await fetch(`https://${host}/api/vx/cookies`, { headers: h }).catch(() => null);
     const d = r ? await r.json().catch(() => null) : null;
-    if (d) (d.signedIn ? ok : bad)("Cookies", `${d.hasCookies ? `${d.count} cookies, ${d.signedIn ? "signed in" : "NOT signed in"}` : "no cookies file"} · auto refresh: ${d.lastRefresh?.result} · ${d.warp ? "via warp" : "direct"} · PO token helper ${d.pot ? "on" : "OFF"}`);
+    if (d) (d.signedIn ? ok : bad)("Cookies", `${d.hasCookies ? `${d.count} cookies, ${d.signedIn ? "signed in" : "NOT signed in"}` : "no cookies file"} · auto refresh: ${d.lastRefresh?.result} · ${d.warp ? "via warp" : "direct"} · PO token helper ${d.pot ? "on" : "OFF"}${d.pausedMin ? ` · downloads paused ${d.pausedMin} min (YouTube block)` : ""}`);
     else bad("Cookies", `HTTP ${r?.status ?? "no answer"}`);
   }
   {
@@ -47,8 +47,6 @@ async function downloader() {
   }
   for (const [label, body] of [
     ["video 360p", { kind: "video", quality: "360" }],
-    ["audio mp3", { kind: "audio", audioFormat: "mp3" }],
-    ["video 360p WITHOUT cookies", { kind: "video", quality: "360", noCookies: true }],
   ]) {
     const made = await fetch(`https://${host}/api/vx/jobs`, { method: "POST", headers: h, body: JSON.stringify({ url: "https://www.youtube.com/watch?v=jNQXAC9IVRw", title: "smoke test", ...body }) });
     const id = (await made.json().catch(() => ({}))).id;

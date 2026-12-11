@@ -286,14 +286,24 @@ class JobManager:
         # when it's up); only if YouTube asks "are you a bot" try again with them.
         # If even the cookies get the bot check, refresh them with a headless
         # browser (app/cookie_refresh.py) and try once more.
+        # Signed-in requests get far more leeway from YouTube than anonymous ones,
+        # so the bot account's cookies go first; one retry after refreshing them.
+        # While YouTube is blocking us, don't keep knocking (that makes the block
+        # last longer): fail fast for a while so the site offers the backup.
+        if time.time() < ytdlp.blocked_until:
+            mins = max(1, round((ytdlp.blocked_until - time.time()) / 60))
+            self._fail(job_id, FriendlyError("bot_check", f"YouTube is blocking the server for now. Vortex is giving it a rest for about {mins} min."))
+            return
         use = ytdlp.has_cookies(self.cfg) and not opts.noCookies
-        attempts = [False] + ([True, True] if use else [])
+        attempts = [True, True] if use else [False]
+        stderr = ""
         for n, with_cookies in enumerate(attempts):
-            if n == 2:
+            if n == 1:
                 live.phase, live.progress = "refreshing", None
                 self._publish(job_id)
                 if not await cookie_refresh.refresh(ytdlp.cookie_copy(self.cfg),
                                                     ytdlp.WARP_PROXY if ytdlp.warp_up() else None):
+                    ytdlp.note_blocked()
                     self._fail(job_id, friendly(stderr))  # still the bot check
                     return
                 if self._handle_stop(job_id, live):
@@ -354,14 +364,17 @@ class JobManager:
                 return
             if code != 0 and not stderr.strip():
                 stderr = f"ERROR: yt-dlp exited with code {code}"
-            if code != 0 and n + 1 < len(attempts) and friendly(stderr).code == "bot_check":
-                continue  # YouTube asked for proof: next, the cookies; then fresh cookies
+            if code != 0 and friendly(stderr).code == "bot_check":
+                if n + 1 < len(attempts):
+                    continue  # YouTube asked for proof: refresh the cookies and try once more
+                ytdlp.note_blocked()
             if code != 0 or not done or not done.get("filepath"):
                 self._fail(job_id, friendly(stderr) if code != 0 else
                            FriendlyError("unknown", "yt-dlp finished without producing a file.",
                                          stderr[-500:]))
                 return
             break
+        ytdlp.note_ok()
         path = Path(done["filepath"]).resolve()
         if not path.is_relative_to(work) or not path.is_file():
             self._fail(job_id, FriendlyError("internal", "The downloaded file went missing."))
