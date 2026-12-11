@@ -56,6 +56,11 @@
   },
   "updates": [
     {
+      "id": "pub-20261211012231",
+      "date": "2026-12-11T01:22:31.831Z",
+      "text": "General\n- the notification bell is a new drawn icon\n- downloads now open Notifications and show their progress there, with a cancel button\n- the side menu arrow sits next to \"Vortex\" when the menu is hidden\n\nDownloader\n- in maintenance for now (admins can still use it) while YouTube blocks the download server\n- downloads can be canceled\n- search runs on Vortex's own server (no daily limit), with RapidAPI as backup\n\nChat calls\n- new audio call button next to the video call button\n- calls now fit up to 25 people\n- video quality picker: 360p, 720p, 1080p (one-to-one calls) and 1440p (admins), with warnings for the higher ones\n- in calls of 5 or more, your video drops to 360p after 30 s without talking\n- new drawn call buttons, and the call pops out into a floating window when you leave the tab\n- stopping a screen share now really stops it\n- calls end with a message when this month's free call data runs out"
+    },
+    {
       "id": "pub-20261205012353",
       "date": "2026-12-05T01:23:53.915Z",
       "text": "General\n- link a personal email in Settings or your profile (verified with a code)\n- you can sign in with your linked personal email\n- announcements can be emailed to members\n\nChat\n- + button: upload files, create or invite to a Hexdrift party\n- party invites you can join from the chat\n\nHexdrift\n- all records reset\n- watch anyone's run from the leaderboard\n- new map: Jungle Vertigo (boulder chase, waterfall jump, wall ride ring)\n- rebuilt Sky Kingdom and Interstellar, bigger shortcuts on other maps\n- real physics for loops, wall rides and pipes\n- smashable scenery, water, headlights, better car models\n- smoother camera and driving"
