@@ -159,7 +159,6 @@ def video_sort(opts: DownloadOptions) -> str:
 
 def download_args(cfg: Config, opts: DownloadOptions, url: str, work: Path, cookies: bool = False) -> list[str]:
     args = base_args(cfg, cookies=cookies and not opts.noCookies) + [
-        "--sleep-interval", "3", "--max-sleep-interval", "10",   # a random 3-10 s wait first
         "--no-playlist", "--no-mtime", "--continue", "--newline", "--progress",
         "--concurrent-fragments", "4",
         "--progress-template", PROGRESS_TEMPLATE,
