@@ -8,6 +8,7 @@ the URL so a URL can never be parsed as an option.
 from __future__ import annotations
 
 import asyncio
+import time
 import json
 import os
 import signal
@@ -76,6 +77,22 @@ def child_env(cfg: Config) -> dict[str, str]:
 
 WARP_PROXY = "socks5://127.0.0.1:40000"
 
+# After YouTube's bot check, pause downloads (each failed try counts against us).
+blocked_until = 0.0
+_blocks = 0
+
+
+def note_blocked() -> None:
+    """Back off: 30 min, then 1 h, then 2 h (most), reset after a success."""
+    global blocked_until, _blocks
+    _blocks += 1
+    blocked_until = time.time() + min(120, 30 * 2 ** (_blocks - 1)) * 60
+
+
+def note_ok() -> None:
+    global _blocks
+    _blocks = 0
+
 
 def warp_up() -> bool:
     """True when the Cloudflare WARP proxy (bin/dubdeck-warp) is listening."""
@@ -104,6 +121,8 @@ def base_args(cfg: Config, cookies: bool = True) -> list[str]:
         "--ignore-config", "--no-exec", "--no-batch-file",
         "--socket-timeout", "30", "--retries", "10", "--fragment-retries", "10",
         "--no-colors",
+        # Pace the page requests a little, like a person clicking around.
+        "--sleep-requests", "1",
     ]
     # PO token (YouTube's proof the request comes from a real browser): bgutil in
     # "script" mode starts node for one token and exits, so nothing stays in memory.

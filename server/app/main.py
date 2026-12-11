@@ -345,18 +345,29 @@ def create_app(cfg: Config | None = None) -> FastAPI:
                 pass
         signed_in = any(n in names for n in ("SID", "__Secure-3PSID", "LOGIN_INFO"))
         return {"hasCookies": ytdlp.has_cookies(cfg), "signedIn": signed_in, "count": len(names),
-                "lastRefresh": cookie_refresh.status, "warp": ytdlp.warp_up(), "pot": ytdlp.pot_on()}
+                "lastRefresh": cookie_refresh.status, "warp": ytdlp.warp_up(), "pot": ytdlp.pot_on(),
+                "pausedMin": max(0, round((ytdlp.blocked_until - time.time()) / 60))}
+
+    search_cache: dict[str, tuple[float, list[dict[str, Any]]]] = {}
 
     @app.get("/api/vx/search")
     async def vx_search(q: str, n: int = 20) -> dict[str, Any]:
         q = q.strip()[:200]
         if not q:
             raise api_error(400, "empty", "Type something to search for.")
+        # The same search within an hour is answered from memory: fewer requests to YouTube.
+        key = f"{q.lower()}|{n}"
+        hit = search_cache.get(key)
+        if hit and time.time() - hit[0] < 3600:
+            return {"items": hit[1]}
         try:
             async with ram.need(ram.SEARCH):   # waits its turn when the server is busy
                 items = await ytdlp.search(cfg, q, n)
         except ytdlp.YtdlpError as exc:
             raise api_error(422, exc.err.code, exc.err.message) from exc
+        if len(search_cache) > 300:
+            search_cache.clear()
+        search_cache[key] = (time.time(), items)
         return {"items": items}
 
     @app.post("/api/vx/jobs/{job_id}/cancel")

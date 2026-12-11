@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { MaintenanceNotice, useMaintenance, type Service } from "./maintenance";
 import { useContent } from "./content";
+import { isEditor, useVisitorEmail } from "./admins";
 import { combine, preloadMerger } from "./merge";
 import { Tutorial } from "./Tutorial";
 import { Browse } from "./Browse";
@@ -70,6 +71,7 @@ async function download(url: string, total: number | null, type: string, onProgr
 }
 
 export function Downloader() {
+  const visitor = useVisitorEmail();
   const c = useContent().downloader;
   const edit = useEdit();
   const [link, setLink] = useState("");
@@ -295,8 +297,12 @@ export function Downloader() {
     { kind: "audio", title: "Audio only" },
   ];
 
+  // Whole page in maintenance: greyed out for everyone but admins.
+  const pageOff = maint.has("downloader") && !isEditor(visitor);
   return (
     <section className="vx-page">
+      {pageOff && <MaintenanceNotice service="downloader" />}
+      <div className={pageOff ? "vx-greyed" : undefined} inert={pageOff} aria-hidden={pageOff || undefined}>
       {rapidAsk && (
         <div className="tut-backdrop" onClick={(e) => { if (e.target === e.currentTarget) rapidAsk.done(false); }}>
           <div className="tut vx-dialog" role="alertdialog" aria-modal="true" aria-labelledby="rapid-title">
@@ -445,6 +451,7 @@ export function Downloader() {
       )}
 
       {(c.footer || edit) && <Editable as="p" className="vx-fine" path="downloader.footer" placeholder="Footer note (optional)" />}
+      </div>
     </section>
   );
 }

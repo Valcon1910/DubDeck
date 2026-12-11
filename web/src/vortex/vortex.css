@@ -1173,3 +1173,4 @@ html[data-gaming="on"] img, html[data-gaming="on"] a { -webkit-user-drag: none; 
 .vx-call-quality option { color: #000; }
 .vx-notes .vx-dock-bar { display: block; width: 100%; }
 .vx-bell svg { display: block; }
+.vx-greyed { opacity: .4; filter: grayscale(1); pointer-events: none; user-select: none; }
