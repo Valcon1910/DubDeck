@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import random
 import json
 import logging
 import shutil
@@ -51,6 +52,7 @@ class JobManager:
         self.cfg, self.db, self.bus, self.library, self.settings = cfg, db, bus, library, settings
         self.live: dict[str, Live] = {}
         self.tasks: dict[str, asyncio.Task[None]] = {}
+        self._next_start = 0.0
         self._slots: dict[str, contextlib.AsyncExitStack] = {}  # memory held by each job's yt-dlp
         self._wake = asyncio.Event()
         self._scheduler_task: asyncio.Task[None] | None = None
@@ -218,12 +220,14 @@ class JobManager:
             try:
                 limit = self.settings.get()[0].defaults.concurrentDownloads
                 free = limit - len(self.tasks)
-                if free <= 0:
+                if free <= 0 or time.time() < self._next_start:
                     continue
+                # One at a time, with a random 5-20 s gap, so downloads never go out in a burst.
                 rows = self.db.all(
-                    "SELECT id FROM jobs WHERE status = 'queued' ORDER BY created_at LIMIT ?", (free,))
+                    "SELECT id FROM jobs WHERE status = 'queued' ORDER BY created_at LIMIT 1")
                 for r in rows:
                     self._launch(r["id"])
+                    self._next_start = time.time() + random.uniform(5, 20)
             except Exception:
                 log.exception("scheduler error")
 
