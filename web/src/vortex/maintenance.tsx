@@ -3,13 +3,14 @@
 import { useEffect, useSyncExternalStore } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-export type Service = "render" | "rapidapi" | "chat" | "multiplayer" | "calls";
+export type Service = "downloader" | "render" | "rapidapi" | "chat" | "multiplayer" | "calls";
 export const SERVICES: [Service, string, string][] = [
+  ["downloader", "Whole Downloader page", "Greys out the Downloader for everyone except admins"],
   ["render", "Render downloader", "Vortex's own download server"],
   ["rapidapi", "RapidAPI downloader", "The backup downloader (daily limit)"],
   ["chat", "Supabase chat", "Chat, messages and parties' invites"],
   ["multiplayer", "Cloudflare Hexdrift multiplayer", "Hexdrift parties"],
-  ["calls", "Cloudflare video calls", "Video calls in Chat (up to 10 people)"],
+  ["calls", "Cloudflare video calls", "Video and audio calls in Chat (up to 25 people)"],
 ];
 export const LABEL = Object.fromEntries(SERVICES.map(([k, l]) => [k, l])) as Record<Service, string>;
 
@@ -63,7 +64,7 @@ export async function setService(sb: SupabaseClient, s: Service, value: boolean)
   emit();
 }
 
-export const maintenanceText = (s: Service) => s === "render" || s === "rapidapi"
+export const maintenanceText = (s: Service) => s === "downloader" || s === "render" || s === "rapidapi"
   ? "The Downloader is in maintenance. It'll be available again later."
   : `${s === "chat" ? "Chat" : s === "calls" ? "Video calls" : "Hexdrift multiplayer"} is in maintenance. It'll be available again later.`;
 
