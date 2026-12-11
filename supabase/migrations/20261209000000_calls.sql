@@ -51,7 +51,7 @@ do $$ begin alter publication supabase_realtime add table public.call_members; e
 -- Maintenance switch for calls.
 alter table public.maintenance drop constraint if exists maintenance_service_check;
 alter table public.maintenance add constraint maintenance_service_check
-  check (service in ('render', 'rapidapi', 'chat', 'multiplayer', 'calls'));
+  check (service in ('downloader', 'render', 'rapidapi', 'chat', 'multiplayer', 'calls'));
 
 create or replace function public.add_call_minutes(p_month text, p_minutes integer) returns void
 language sql security definer set search_path = public as $$
