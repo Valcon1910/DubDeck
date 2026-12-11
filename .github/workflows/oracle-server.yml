@@ -5,7 +5,12 @@ name: Oracle server (auto-retry)
 # few minutes for ~5h40m, then starts the next run by itself. It stops as soon
 # as a server named "vortex" exists, and never creates a second one.
 #
-# Only Always Free sizes are tried (4/24, then 2/12, then 1/6 OCPU/GB).
+# Only Always Free sizes are tried (4/24, then 2/12, then 1/6 OCPU/GB), in
+# every availability domain of the region, in turn.
+#
+# Meanwhile it also creates the small free AMD server ("vortex-micro",
+# VM.Standard.E2.1.Micro: 1 GB memory), which usually has room right away, so
+# there's a server to use today. Both fit in the Always Free allowance.
 #
 # Repository secrets (Settings → Secrets and variables → Actions):
 #   OCI_TENANCY      tenancy OCID          (ocid1.tenancy.oc1..)
@@ -94,13 +99,37 @@ jobs:
           echo "sub=$SUB" >> "$GITHUB_OUTPUT"
           echo "Network ready."
 
+      - name: Free AMD server for now (created once)
+        env:
+          SUB: ${{ steps.net.outputs.sub }}
+        run: |
+          C="$OCI_TENANCY"
+          MICRO="$NAME-micro"
+          have=$(oci compute instance list -c "$C" --all --query "data[?\"display-name\"=='$MICRO' && \"lifecycle-state\"!='TERMINATED' && \"lifecycle-state\"!='TERMINATING'].id | [0]" --raw-output 2>/dev/null)
+          if [ -n "$have" ] && [ "$have" != "null" ]; then echo "The AMD server already exists."; exit 0; fi
+          IMG=$(oci compute image list -c "$C" --operating-system "Canonical Ubuntu" --operating-system-version "24.04" --shape VM.Standard.E2.1.Micro --sort-by TIMECREATED --sort-order DESC --query 'data[0].id' --raw-output)
+          [ -n "$IMG" ] && [ "$IMG" != "null" ] || { echo "::warning::No Ubuntu 24.04 image for the AMD server."; exit 0; }
+          for AD in $(oci iam availability-domain list -c "$C" --query 'data[].name' --raw-output | tr -d '[]",'); do
+            out=$(oci compute instance launch -c "$C" --availability-domain "$AD" --display-name "$MICRO" \
+              --shape VM.Standard.E2.1.Micro --image-id "$IMG" --subnet-id "$SUB" --assign-public-ip true \
+              --ssh-authorized-keys-file ~/.oci/ssh.pub --boot-volume-size-in-gbs 50 2>&1) && {
+                echo "## ✅ Free AMD server created" >> "$GITHUB_STEP_SUMMARY"
+                echo "Find its public IP in Oracle: Compute → Instances → **$MICRO**." >> "$GITHUB_STEP_SUMMARY"
+                echo "AMD server launched."; exit 0; }
+            if echo "$out" | grep -qiE 'capacity'; then echo "No room for the AMD server in this domain."
+            elif echo "$out" | grep -qiE 'LimitExceeded|QuotaExceeded'; then echo "::warning::The AMD server is over the free limit in this domain."
+            else echo "::warning::Oracle didn't create the AMD server:"; echo "$out" | grep -iE '"(code|message)"' | head -4; fi
+          done
+          echo "The AMD server will be tried again on the next run."
+
       - name: Try until Oracle has room
         id: loop
         env:
           SUB: ${{ steps.net.outputs.sub }}
         run: |
           C="$OCI_TENANCY"
-          AD=$(oci iam availability-domain list -c "$C" --query 'data[0].name' --raw-output)
+          ADS=$(oci iam availability-domain list -c "$C" --query 'data[].name' --raw-output | tr -d '[]",')
+          echo "Availability domains: $(echo $ADS | wc -w)"
           IMG=$(oci compute image list -c "$C" --operating-system "Canonical Ubuntu" --operating-system-version "24.04" --shape VM.Standard.A1.Flex --sort-by TIMECREATED --sort-order DESC --query 'data[0].id' --raw-output)
           [ -n "$IMG" ] && [ "$IMG" != "null" ] || { echo "::error::No Ubuntu 24.04 image for Ampere found."; exit 1; }
           existing() { oci compute instance list -c "$C" --all --query "data[?\"display-name\"=='$NAME' && \"lifecycle-state\"!='TERMINATED' && \"lifecycle-state\"!='TERMINATING'].id | [0]" --raw-output 2>/dev/null; }
@@ -116,14 +145,16 @@ jobs:
               echo "Find its public IP in Oracle: Compute → Instances → **$NAME**." >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
+            launched=false
+            for AD in $ADS; do
             for size in "4 24" "2 12" "1 6"; do
               set -- $size; n=$((n+1))
               out=$(oci compute instance launch -c "$C" --availability-domain "$AD" --display-name "$NAME" \
                 --shape VM.Standard.A1.Flex --shape-config "{\"ocpus\":$1,\"memoryInGBs\":$2}" \
                 --image-id "$IMG" --subnet-id "$SUB" --assign-public-ip true \
-                --ssh-authorized-keys-file ~/.oci/ssh.pub --boot-volume-size-in-gbs 50 2>&1) && { echo "Launched $1 OCPU / $2 GB on try $n."; break; }
+                --ssh-authorized-keys-file ~/.oci/ssh.pub --boot-volume-size-in-gbs 50 2>&1) && { echo "Launched $1 OCPU / $2 GB on try $n."; launched=true; break; }
               if echo "$out" | grep -qiE 'capacity'; then
-                echo "$(date -u +%H:%M) try $n ($1/$2): no room yet"
+                echo "$(date -u +%H:%M) try $n (domain ${AD##*-}, $1/$2): no room yet"
               elif echo "$out" | grep -qiE 'LimitExceeded|QuotaExceeded'; then
                 echo "$(date -u +%H:%M) try $n ($1/$2): over the free limit, trying smaller"
               elif echo "$out" | grep -qiE 'TooManyRequests'; then
@@ -131,6 +162,8 @@ jobs:
               else
                 echo "::error::Unexpected Oracle error:"; echo "$out" | grep -iE '"(code|message)"' | head -4; exit 1
               fi
+            done
+            $launched && break
             done
             sleep 30
             ID=$(existing); [ -n "$ID" ] && [ "$ID" != "null" ] && continue
